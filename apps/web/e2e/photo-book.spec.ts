@@ -181,13 +181,17 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     // Optional extra photos, one per pose (D56): each slot is its own drop target and checks its photo, and one of
     // someone else is refused. The passing one goes to the sheet with the main photo, never to a page.
     const pose = page.getByTestId("pose-hero-expression");
+    // Three photos make a closer likeness (D62): the smile and the full body are recommended, the hair is not.
+    await expect(pose).toContainText("Smiling, turned a little · recommended");
+    await expect(page.getByTestId("pose-hero-angle")).toContainText("Full body or waist up · recommended");
+    await expect(page.getByTestId("pose-hero-hair")).not.toContainText("recommended");
     await dropFiles(page, "pose-hero-expression", ["other-person.png"]);
     await expect(page.getByTestId("pose-status-hero-expression")).toHaveText("We can't use this photo.", {
       timeout: 30_000,
     });
     await expect(pose).toContainText("different person from the first photo");
     await expect(page.getByTestId("photo-status-hero")).toHaveText("This photo works.");
-    await page.getByLabel(`A different expression (${child})`).setInputFiles(photo("laughing.png"));
+    await page.getByLabel(`Smiling, turned a little (${child})`).setInputFiles(photo("laughing.png"));
     await expect(page.getByTestId("pose-status-hero-expression")).toHaveText("This photo works.", {
       timeout: 30_000,
     });
@@ -275,32 +279,39 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     }
     await page.setViewportSize({ width: 1280, height: 720 });
 
-    // Two notes on the child, each using one of their drawings and editing their current sheet (D56); the
-    // grown-up's sheet doesn't change. Then the child has no drawings left, and their photo can't change.
+    // The child's next two drawings (D56, D62): a note, which edits their current sheet, then "Draw again with another
+    // photo", which opens the next empty extra slot (the full body) and draws them once that photo passes. Each uses
+    // one of their drawings. The grown-up's "Draw again" is a fresh sheet from the same photos, with no note.
     const firstSheets = await sql<{ slot_id: string; sheet_key: string }>(
       "select slot_id, sheet_key from book_likeness where book_id = $1 order by slot_id",
       [bookId],
     );
-    for (const [draw, left] of [
-      [2, "2 drawings left"],
-      [3, "1 drawing left"],
-    ] as const) {
-      await page.getByLabel(`What to change about ${child}`).fill(`drawing ${draw}: curlier hair`);
-      await page.getByRole("button", { name: `Redraw ${child} with this note (${left})` }).click();
-      await expect
+    const drawnTo = (slotId: string, draws: number) =>
+      expect
         .poll(
           () =>
             sql(
               `select l.draws, l.drawing, b.likeness_status from book_likeness l join book b on b.id = l.book_id
-               where l.book_id = $1 and l.slot_id = 'hero'`,
-              [bookId],
+               where l.book_id = $1 and l.slot_id = $2`,
+              [bookId, slotId],
             ),
           { timeout: 60_000 },
         )
-        .toEqual([{ draws: draw, drawing: false, likeness_status: "ready" }]);
-      await page.reload();
-    }
+        .toEqual([{ draws, drawing: false, likeness_status: "ready" }]);
+    await page.getByLabel(`What to change about ${child}`).fill("drawing 2: curlier hair");
+    await page.getByRole("button", { name: `Redraw ${child} with this note (2 drawings left)` }).click();
+    await drawnTo("hero", 2);
+    await page.reload();
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByTestId("sheet-card-hero").getByRole("button", { name: "Draw again with another photo" }).click();
+    await (await chooser).setFiles(photo("full-body.png"));
+    await expect(page.getByTestId("pose-status-hero-angle")).toHaveText("This photo works.", { timeout: 30_000 });
+    await drawnTo("hero", 3);
+    await page.getByRole("button", { name: `Draw ${grownup} again (2 drawings left)` }).click();
+    await drawnTo("grownup", 2);
+    await page.reload();
     await expect(page.getByLabel(`What to change about ${child}`)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Draw again with another photo" })).toHaveCount(1);
     await expect(page.getByTestId("sheet-card-hero")).toContainText(`That was the last drawing of ${child}.`);
     await expect(page.getByLabel(`What to change about ${grownup}`)).toBeVisible();
     const sheets = await sql<{
@@ -316,8 +327,29 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     const before = (slotId: string) => firstSheets.find((row) => row.slot_id === slotId)!.sheet_key;
     const after = (slotId: string) => sheets.find((row) => row.slot_id === slotId)!;
     expect(after("hero").sheet_key).not.toBe(before("hero"));
-    expect(after("hero").notes.map((note) => note.round)).toEqual([2, 3]);
-    expect(after("grownup")).toMatchObject({ sheet_key: before("grownup"), draws: 1, notes: [] });
+    expect(after("hero").notes.map((note) => note.round)).toEqual([2]);
+    expect(after("grownup")).toMatchObject({ draws: 2, notes: [] });
+    expect(after("grownup").sheet_key).not.toBe(before("grownup"));
+    // Both are fresh sheets from the photos and the style reference: the child's with the full-body photo added after
+    // the main and smiling ones (the main photo stays first), the grown-up's from the same photo as before.
+    const sheetRequest = (slotId: string, draw: number) =>
+      sql<{ prompt: string; references: Array<string> }>(
+        "select request->>'prompt' as prompt, request->'references' as references from generation where request->>'outputKey' like $1",
+        [`%/books/${bookId}/likeness/${slotId}/sheet-d${draw}-%`],
+      ).then((rows) => rows[0]!);
+    const [poses] = await sql<{ main: string; expression: string; angle: string }>(
+      `select l.photo_key as main, e.photo_key as expression, a.photo_key as angle from book_likeness l
+       join book_pose_photo e on e.book_id = l.book_id and e.slot_id = l.slot_id and e.pose = 'expression'
+       join book_pose_photo a on a.book_id = l.book_id and a.slot_id = l.slot_id and a.pose = 'angle'
+       where l.book_id = $1 and l.slot_id = 'hero'`,
+      [bookId],
+    );
+    const heroThird = await sheetRequest("hero", 3);
+    expect(heroThird.references.slice(0, 3)).toEqual([poses!.main, poses!.expression, poses!.angle]);
+    expect(heroThird.references).toHaveLength(5);
+    expect(heroThird.prompt).not.toContain("curlier");
+    const [grownupFirst, grownupAgain] = [await sheetRequest("grownup", 1), await sheetRequest("grownup", 2)];
+    expect(grownupAgain).toEqual(grownupFirst);
     await page.getByLabel(`Photo of ${child}`).setInputFiles(photo("child-again.png"));
     await expect(page.getByTestId("photo-hero").getByRole("alert")).toHaveText(
       `You've used all 3 drawings of ${child}, so their photo can't change.`,
@@ -375,24 +407,64 @@ test("a parent puts the family into a book from photos, changes pages, and the o
       ["grownup", after("grownup").sheet_key],
     ]);
 
-    // Three page changes: use the new drawing on two, keep the original on one; then no fourth.
+    // Three page changes (D57, D62), each drawing two new versions: page 1 with the likeness chip narrowed to the face
+    // and words, page 2 in words only (original kept), page 3 with one chip and no words; then no fourth.
     const strip = page.getByRole("region", { name: "All pages" });
-    for (const n of [1, 2, 3]) {
-      await strip.getByRole("button", { name: `Page ${n}` }).click();
-      await page.getByLabel("What to change on this page").fill(`page ${n}: make her smile`);
-      await page.getByRole("button", { name: "Redraw this page" }).click();
-      const versions = page.getByTestId("page-versions");
-      await expect(versions).toBeVisible({ timeout: 60_000 });
-      if (n !== 2) await versions.getByRole("button", { name: "Use the new one" }).click();
-      await expect(versions.getByRole("button", { name: "Chosen" })).toBeVisible();
-    }
+    const change = page.getByTestId("page-change");
+    const versions = page.getByTestId("page-versions");
+    await strip.getByRole("button", { name: "Page 1" }).click();
+    await expect(change.getByRole("button", { name: "Redraw this page" })).toBeDisabled();
+    await expect(change.getByRole("group", { name: "What doesn't look right" })).toHaveCount(0);
+    await change.getByRole("button", { name: `Doesn't look like ${child} or ${grownup}` }).click();
+    await change.getByRole("group", { name: "What doesn't look right" }).getByRole("button", { name: "Face" }).click();
+    await expect(change.getByRole("button", { name: "Face" })).toHaveAttribute("aria-pressed", "true");
+    await change.getByLabel("What to change on this page").fill("make her smile");
+    await change.getByRole("button", { name: "Redraw this page" }).click();
+    await expect(versions).toBeVisible({ timeout: 60_000 });
+    await expect(versions).toContainText(
+      `You asked: Doesn't look like ${child} or ${grownup}, Face, "make her smile".`,
+    );
+    await expect(versions.getByRole("button")).toHaveText(["Chosen", "Use new version 1", "Use new version 2"]);
+    await versions.getByRole("button", { name: "Use new version 1" }).click();
+    await expect(versions.getByRole("button", { name: "Chosen" })).toBeVisible();
+
+    await strip.getByRole("button", { name: "Page 2" }).click();
+    await change.getByLabel("What to change on this page").fill("page 2: make her smile");
+    await change.getByRole("button", { name: "Redraw this page" }).click();
+    await expect(versions).toBeVisible({ timeout: 60_000 });
+    await expect(versions.getByRole("button", { name: "Chosen" })).toBeVisible();
+
+    await strip.getByRole("button", { name: "Page 3" }).click();
+    await change.getByRole("button", { name: "Something's wrong in the picture" }).click();
+    await change.getByRole("button", { name: "Redraw this page" }).click();
+    await expect(versions).toBeVisible({ timeout: 60_000 });
+    await versions.getByRole("button", { name: "Use new version 2" }).click();
+    await expect(versions.getByRole("button", { name: "Chosen" })).toBeVisible();
     await expect(page.getByLabel("What to change on this page")).toHaveCount(0);
     expect(
-      await sql("select page_id, chosen_version from book_page where book_id = $1 order by page_id", [bookId]),
+      await sql(
+        "select page_id, latest_version, chosen_version, change_chips, change_note from book_page where book_id = $1 order by page_id",
+        [bookId],
+      ),
     ).toEqual([
-      { page_id: "p01", chosen_version: 2 },
-      { page_id: "p02", chosen_version: 1 },
-      { page_id: "p03", chosen_version: 2 },
+      {
+        page_id: "p01",
+        latest_version: 3,
+        chosen_version: 2,
+        change_chips: ["likeness", "likeness-face"],
+        change_note: "make her smile",
+      },
+      { page_id: "p02", latest_version: 3, chosen_version: 1, change_chips: [], change_note: "page 2: make her smile" },
+      { page_id: "p03", latest_version: 3, chosen_version: 3, change_chips: ["wrong"], change_note: null },
+    ]);
+    // Each chip is a fixed sentence in the figure prompt, before the parent's words; both versions get the same.
+    const changePrompts = await sql<{ prompt: string }>(
+      `select distinct request->>'prompt' as prompt from generation where request->>'outputKey' like $1`,
+      [`%/books/${bookId}/pages/p01/v_/%`],
+    );
+    const changed = changePrompts.filter((row) => row.prompt.includes("The parent asked"));
+    expect(changed.map((row) => row.prompt.split("The parent asked for this change: ")[1])).toEqual([
+      "make the character look more like the character sheet; make the face match the character sheet more closely: the face shape, eyes and hairline; make her smile.",
     ]);
     await evidence(page, "photo-page-changes");
 

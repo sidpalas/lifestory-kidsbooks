@@ -154,12 +154,18 @@ export const bookPage = pgTable(
       .notNull()
       .references(() => book.id, { onDelete: "cascade" }),
     pageId: text("page_id").notNull(),
-    /** The version drawn last; 1 is `book.make`'s, 2 the parent's change (older books may have more). */
+    /**
+     * The version drawn last; 1 is `book.make`'s, a parent's change draws 2 and 3 together (D62; books changed before
+     * drew only 2).
+     */
     latestVersion: integer("latest_version").notNull().default(1),
     chosenVersion: integer("chosen_version").notNull().default(1),
-    /** Whether the latest version is drawn yet. */
+    /** Whether every version up to the latest is drawn. */
     ready: boolean("ready").notNull().default(false),
+    /** The parent's own words for the change. */
     changeNote: text("change_note"),
+    /** The feedback chips the parent picked for the change (`pageChangeChips`, D62). */
+    changeChips: jsonb("change_chips").$type<ReadonlyArray<string>>().notNull().default([]),
     /** The operator's note on this page when they refused the book (D57); the book's own note is `book.review_note`. */
     reviewNote: text("review_note"),
     ...timestamps,

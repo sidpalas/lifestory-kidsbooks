@@ -76,7 +76,7 @@ export const moderationRefusals = (moderation: Moderation): ReadonlyArray<PhotoI
 
 const ageIndex = (age: Age) => ageOptions.findIndex((option) => option.id === age);
 
-/** The extra photos that may not show the face (D56): the side or back of the hair, and another angle. */
+/** The extra photos that may not show the face (D56): the side or back of the hair, and the full body (`angle`). */
 const faceOptional = (pose: PhotoPose | undefined) => pose === "hair" || pose === "angle";
 
 /**

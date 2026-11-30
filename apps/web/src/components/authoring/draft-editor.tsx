@@ -470,7 +470,7 @@ function StoryTab({
             onUploaded={(styleReference) =>
               change((d) => ({
                 ...d,
-                photo: { styleWords: "", promptVersion: "photo-hero-v3", ...d.photo, styleReference },
+                photo: { styleWords: "", promptVersion: "photo-hero-v4", ...d.photo, styleReference },
               }))
             }
           />
@@ -487,6 +487,28 @@ function StoryTab({
             />
           </label>
         </div>
+        <fieldset className="flex flex-col gap-1.5 text-sm" disabled={!draft.photo}>
+          <legend className="mb-1 font-medium">Likeness</legend>
+          {likenessLevels.map((level) => (
+            <label key={level.id} className="flex items-start gap-2">
+              <input
+                type="radio"
+                name="likeness"
+                className="mt-1"
+                checked={(draft.photo?.likeness ?? "storybook") === level.id}
+                onChange={() =>
+                  // The level is read from photo-hero-v4 on, so choosing one moves the draft's prompts to v4 (D62).
+                  change((d) =>
+                    d.photo ? { ...d, photo: { ...d.photo, promptVersion: "photo-hero-v4", likeness: level.id } } : d,
+                  )
+                }
+              />
+              <span>
+                {level.label}: <span className="text-muted-foreground">{level.text}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
       </section>
 
       <section className="flex flex-col gap-2" aria-label="Trim">
@@ -1210,6 +1232,16 @@ function PageTab({
     </div>
   );
 }
+
+/** How closely each family's sheets draw them (D62), the author's choice per story. */
+const likenessLevels = [
+  {
+    id: "storybook",
+    label: "Storybook (recommended)",
+    text: "matches your art most closely; families recognise themselves.",
+  },
+  { id: "faithful", label: "Faithful", text: "a closer likeness, with a little more detail than your art." },
+] as const;
 
 /** A rectangle in thousandths of the illustration, as four numbers. */
 function RectField({ label, value, onChange }: { label: string; value: Rect; onChange: (rect: Rect) => void }) {

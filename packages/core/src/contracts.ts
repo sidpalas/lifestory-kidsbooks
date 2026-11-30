@@ -373,12 +373,30 @@ export type PhotoReport = typeof PhotoReport.Type;
 
 /**
  * The extra photos a person may have (D56, Sid 2026-11-25), one slot each, all optional: what one photo can't show.
- * One slot per pose, not one multi-file input, because a phone camera returns one photo per launch.
+ * One slot per pose, not one multi-file input, because a phone camera returns one photo per launch. The first two are
+ * recommended (D62): three photos (a clear front face, a smile turned a little, the whole body) drew a closer likeness
+ * than one. The sheet reads them in this order, after the main photo. The IDs are stored (`book_pose_photo.pose`) and
+ * keep their names: "angle" is now the full-body photo, which like the hair photo may show the face small or not at all.
  */
 export const photoPoses = [
-  { id: "expression", label: "A different expression", hint: "Laughing, or a face they often make." },
-  { id: "hair", label: "The side or back of their hair", hint: "So we see its length and shape from behind." },
-  { id: "angle", label: "From another angle", hint: "Turned partly away, or in profile." },
+  {
+    id: "expression",
+    label: "Smiling, turned a little",
+    hint: "A natural smile, the face turned slightly to one side.",
+    recommended: true,
+  },
+  {
+    id: "angle",
+    label: "Full body or waist up",
+    hint: "Standing, so we see their build and how tall they are.",
+    recommended: true,
+  },
+  {
+    id: "hair",
+    label: "The side or back of their hair",
+    hint: "So we see its length and shape from behind.",
+    recommended: false,
+  },
 ] as const;
 export const PhotoPose = Schema.Literals(photoPoses.map((pose) => pose.id));
 export type PhotoPose = typeof PhotoPose.Type;
@@ -398,7 +416,7 @@ export const PhotoCheckResult = Schema.Struct({
 export type PhotoCheckResult = typeof PhotoCheckResult.Type;
 
 /** The policies' version (D58), recorded with each consent; change it whenever a policy's text changes. */
-export const POLICY_VERSION = "2026-11-25.2";
+export const POLICY_VERSION = "2026-11-30";
 
 /**
  * What OpenAI keeps of what we send (D56), as OPENAI_DATA_RETENTION states it for the OpenAI project: "standard"
@@ -457,6 +475,64 @@ export const consentStatements = (retention: DataRetention) =>
  */
 export const MAX_SHEET_DRAWS = 3;
 export const MAX_PAGE_CHANGES = 3;
+/** How many new versions a page change draws (D62), for the parent to keep one or the original. */
+export const PAGE_CHANGE_VERSIONS = 2;
+
+/**
+ * What a parent can say about a page's drawing (D62), each a fixed instruction for the figure prompt, so we learn which
+ * feedback leads to a kept page. The likeness chips narrow "doesn't look like" to one thing; free text goes after.
+ */
+export const pageChangeChips = [
+  { id: "likeness", label: "Doesn't look like them", prompt: "make the character look more like the character sheet" },
+  {
+    id: "likeness-face",
+    parent: "likeness",
+    label: "Face",
+    prompt: "make the face match the character sheet more closely: the face shape, eyes and hairline",
+  },
+  {
+    id: "likeness-hair",
+    parent: "likeness",
+    label: "Hair",
+    prompt: "make the hair match the character sheet: its colour, length and shape",
+  },
+  {
+    id: "likeness-age",
+    parent: "likeness",
+    label: "Age",
+    prompt: "make the character look the age they are on the character sheet",
+  },
+  {
+    id: "likeness-build",
+    parent: "likeness",
+    label: "Build",
+    prompt: "give the character the build and proportions they have on the character sheet",
+  },
+  {
+    id: "likeness-skin",
+    parent: "likeness",
+    label: "Skin",
+    prompt: "make the skin tone match the character sheet",
+  },
+  {
+    id: "out-of-place",
+    label: "Looks out of place in the book",
+    prompt: "draw the character in the same style, colours and light as the rest of this page",
+  },
+  {
+    id: "wrong",
+    label: "Something's wrong in the picture",
+    prompt: "fix what looks wrong in the character's drawing, such as hands, limbs or clothes, keeping the pose",
+  },
+] as const;
+export const PageChangeChip = Schema.Literals(pageChangeChips.map((chip) => chip.id));
+export type PageChangeChip = typeof PageChangeChip.Type;
+
+/** A page change's instruction for the figure prompt: the chips' sentences in order, then the parent's own words. */
+export const pageChangeNote = (chips: ReadonlyArray<PageChangeChip>, text: string) =>
+  [...pageChangeChips.filter((chip) => chips.includes(chip.id)).map((chip) => chip.prompt), text.trim()]
+    .filter(Boolean)
+    .join("; ");
 
 export const BookStatus = Schema.Literals([
   "draft",
@@ -512,6 +588,8 @@ export const BookFlow = Schema.Struct({
       chosenVersion: Schema.Number,
       ready: Schema.Boolean,
       changeNote: Schema.NullOr(Schema.String),
+      /** What the parent picked for the change (D62); empty for a change asked in words only. */
+      changeChips: Schema.Array(PageChangeChip),
       /** The operator's note on this page, from a refusal (D57). */
       reviewNote: Schema.NullOr(Schema.String),
       versions: Schema.Array(

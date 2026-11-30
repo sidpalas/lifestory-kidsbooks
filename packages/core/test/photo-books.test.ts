@@ -164,6 +164,21 @@ describe("the look a sheet draws", () => {
     expect(sheet({ ...base, extraPhotos: 2 })).toContain("from the photos so");
   });
 
+  it("adds the faithful line only to a v4 story set to faithful, so pinned v3 stories draw as before (D62)", () => {
+    const base = { age: "toddler", outfit: "pyjamas", look: lookOf(null, {}) } as const;
+    const style = { styleReference: "style.png", styleWords: "pencil" } as const;
+    const faithful = "realistic proportions and detailed, accurate features";
+    const v4 = photoPrompts["photo-hero-v4"].sheet;
+    expect(v4({ ...base, style: { ...style, promptVersion: "photo-hero-v4", likeness: "faithful" } })).toContain(
+      faithful,
+    );
+    const storybook = v4({ ...base, style: { ...style, promptVersion: "photo-hero-v4", likeness: "storybook" } });
+    expect(storybook).not.toContain(faithful);
+    expect(v4({ ...base, style: { ...style, promptVersion: "photo-hero-v4" } })).toBe(storybook);
+    const v3 = { ...style, promptVersion: "photo-hero-v3", likeness: "faithful" } as const;
+    expect(photoPrompts["photo-hero-v3"].sheet({ ...base, style: v3 })).toBe(storybook);
+  });
+
   it("says only what's known, and a bald head without colour", () => {
     const look = lookOf(photo, { hairLength: "short", glasses: false });
     expect(hairWords(look)).toBe("short, blond hair");

@@ -1,12 +1,12 @@
 # Terms of service
 
-Version 2026-11-24. These terms are for adults 18 and older. Lifestory is invite-only while we test it with
+Version 2026-11-30. These terms are for adults 18 and older. Lifestory is invite-only while we test it with
 friends and family. This text hasn't been reviewed by a lawyer yet, and we'll ask you to agree again when it changes.
 
 ## What Lifestory does
 
-Lifestory puts your family into picture books written and illustrated by people. You upload one photo of each person
-who plays a role. We check each photo, draw a character sheet of each person in the book's style, and draw them on
+Lifestory puts your family into picture books written and illustrated by people. You upload photos of each person
+who plays a role: one is enough, and we recommend three. We check each photo, draw a character sheet of each person in the book's style, and draw them on
 every page. A person on our team reviews every book before it's printed.
 
 ## Your photos

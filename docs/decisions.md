@@ -295,6 +295,9 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
 
 ### D56. Photo books: every role is drawn from one photo per book, through a per-book character sheet — Decided (Sid, 2026-11-24)
 
+- **Amended by D62 (Sid, 2026-11-30):** three photos recommended, a likeness level per story, "Draw again" and
+  "Draw again with another photo", and two versions per page change; see D62.
+
 - **What changed (Sid, 2026-11-24):** parents upload one photo per character, and a model draws that person into
   the book in the story's style. This supersedes D26 (no photos, no AI at book time) and the looks system built on
   it (D28, D29's face types, D40, D41, D43, D44, D46, D50, D51, D52, D55), part generation (D30, D36), and Klein on
@@ -474,6 +477,9 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
 
 ### D57. "Make my book" is the order; then up to 3 page changes, then our review before print — Decided (Sid, 2026-11-24)
 
+- **Amended by D62 (Sid, 2026-11-30):** a page change takes feedback chips as well as words, and draws two new
+  versions; the parent keeps the original or either.
+
 - **Book status:** `draft` → `ordered` → `making` → `changes` → `in_review` → `approved`, or `refused` with a note.
   Drafts are hidden from Our books and from D47's list, and the sweep deletes a draft older than 24 h whole.
 - **The order:** "Make my book", with every sheet approved, records a `book_order` row (price snapshot, status; no
@@ -615,6 +621,63 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   book was made while the story was visible, and pulling its files would break a family's book (Sid, 2026-11-25: fine).
 - **Reopen if:** several operators need stories hidden from each other, authors need private test stories of their
   own, or existing books of a story made operator-only should stop drawing.
+
+### D62. Likeness: three photos, a likeness level per story, "Draw again", two versions per page change — Decided (Sid, 2026-11-30)
+
+- **Evidence (likeness experiment, thread T-01a22cc0-f10a-7597-97fa-463812c28de7; plan and research artifacts
+  linked there):** one judge (Sid) who knows every subject, three people (Sid, Lucy at 1.5, Stacey), 419 blind answers
+  on illustrated output, US$25.67 before the step 1 check below. Small samples: directions, not proofs.
+  - A photo beat a text description in 87 of 87 pairs, so photos stay essential.
+  - Drawing from a pack, not from the photos into each page, looked better as a page 11 to 1, which keeps D56's shape:
+    pages never see a photo.
+  - Three photos beat one: the faithful pack won 11 of 15, and Stacey 5 to 0 at today's level.
+  - A faithful level looked more alike 14 of 15 times, but the storybook level was picked as the best page 20 of 24
+    times. A halfway wording came out the same as storybook (look the same 15 of 15), so there's no third level.
+  - A face pass (crop, enlarge, redraw) never looked better (0 of 12) and left ghosting; prompt tweaks to vary a sheet
+    lost to a plain redraw 5 to 13.
+  - `gpt-image-2.5-sunburst` beat Nano Banana Pro and 2 on likeness 39 of 39 and on look 38 of 39 (Gemini dropped the
+    story's style). No refusals in about 450 calls, a toddler's photos included, on OpenAI and Vertex.
+  - Weak spot: a profile view was good enough only 6 of 15 times.
+- **Amends D56:**
+  - **Three photos, recommended (step 2):** the extra slots (`photoPoses`) become "Smiling, turned a little" and "Full
+    body or waist up", both marked recommended, with the hair slot third and optional. One passing photo still lets
+    the parent go on. The stored pose IDs keep their names (`angle` is now the full-body photo, still checked without
+    the face rules). The sheet reads them after the main photo, which stays first: the one pack Sid rejected put
+    another photo first. The terms, the consent step, the landing and home pages say up to three photos
+    (`POLICY_VERSION` 2026-11-30); deletion at the order is unchanged.
+  - **A likeness level per story (step 3):** `PhotoStyle.likeness`, `storybook` (the default) or `faithful`, set by
+    the author under Photo style. Prompt version `photo-hero-v4` (v3's prompts) adds the experiment's faithful line to
+    the sheet prompt when it's set; pinned v1–v3 stories ignore it. New drafts and imports default to v4, and choosing
+    a level moves a draft to v4. Additive and optional in book format 4.
+  - **"Draw {name} again" and "Draw again with another photo" (step 4):** with a sheet, "Draw again" is a fresh
+    sheet from the same photos with no note and no prompt variation (plain redraws vary as much as tweaks).
+    "Draw again with another photo" opens the next empty extra slot; once that photo passes, `photo.check` starts the
+    person's next drawing itself, a fresh sheet from every photo, keeping the old sheet shown until the new one is
+    stored. Each uses one of the person's three drawings, as a note does; notes still edit the sheet. An extra photo
+    added before the first drawing waits for "Draw {name}", as before.
+  - **Page changes with feedback chips and two versions (step 5; amends D57):** under each page, chips: "Doesn't look
+    like {name}" (then face, hair, age, build or skin), "Looks out of place in the book", "Something's wrong in the
+    picture", plus the free text, now optional. Each chip is a fixed sentence in the figure prompt's note, then the
+    parent's words (`pageChangeChips`, `pageChangeNote`). A change draws versions 2 and 3 (`PAGE_CHANGE_VERSIONS`),
+    about US$0.04 more per figure, and the parent keeps the original or either. The chips are stored on the page
+    (`book_page.change_chips`, migration 0029) with the chosen version, so we learn which feedback leads to a kept page.
+- **Not built:** the face pass, prompt tweaks to vary a sheet, a halfway level, Nano Banana, and escalating a book to
+  faithful after the order (the level is the author's choice, and a likeness problem is fixed at approval while the
+  photos exist). Stays on `gpt-image-2.5-sunburst`.
+- **The sheet keeps its format, with no side view (step 1, Sid judged 2026-11-30):** on the real pipeline, Dream
+  Adventure p03, p04, p06, p12, p14 and p19 for Sid, Lucy and Stacey, 18 blind three-way screens: most alike was
+  today's composite sheet (front, three-quarter and back) 10, the sheet plus a side view 7, four separate images 1;
+  the look was the same on 11 of 18. Separate images lost 17 to 1, which equal formats would give less than 1% of the
+  time. The side view's 10 to 7 is a coin flip, and the winner followed the person (Sid's pages B 5 of 6, Lucy's A 5 of
+  6, Stacey's A 4 of 6), with one sheet per format each, so it reads as that sheet's draw; on p14, the most side-on
+  figure, the picks split 1 each. The sheet's own draw matters more than its format, which is what approving or
+  redrawing it is for. All 54 figures fitted on the first try with nothing clipped. Step 1 cost US$3.47 (the
+  experiment US$29.14).
+- **Before launch:** OpenAI's written answers on editing a parent's photo of their own child under ZDR, how long
+  Sunburst stays ZDR-eligible, flagged images under ZDR, and a fidelity control. Production keeps the `standard`
+  retention copy until the project has ZDR.
+- **Reopen if:** a judge other than Sid disagrees in Stage 1 (other parents judging their own children, run on the app
+  once this ships), OpenAI's policy answer, or profile pages that still fail with the composite sheet.
 
 ### D26. Characters are illustrator-approved variants composed from parts; no AI when a book is made — Decided (Sid, 2026-11-18)
 

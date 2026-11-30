@@ -9,7 +9,15 @@ import { Config, Effect, Schema } from "effect";
 
 import { type Age, type Page, pageFigures, type PhotoFigure, storyAssetKey } from "../book-format/index.ts";
 import { loadBook } from "../books.ts";
-import { LookChoices, lookOf, PhotoCheckResult, PhotoPose, photoPoses, type PhotoReport } from "../contracts.ts";
+import {
+  LookChoices,
+  lookOf,
+  MAX_SHEET_DRAWS,
+  PhotoCheckResult,
+  PhotoPose,
+  photoPoses,
+  type PhotoReport,
+} from "../contracts.ts";
 import { Database } from "../database.ts";
 import { GenerationFailed } from "../errors.ts";
 import {
@@ -117,7 +125,9 @@ export const drawPageFigures = Effect.fn("photoBooks.drawPageFigures")(function*
         return referenceKey;
       }).pipe(Effect.orDie),
     );
-    const expressions = style.promptVersion === "photo-hero-v3" ? options.expressions?.[figure.slotId] : undefined;
+    const expressions = ["photo-hero-v3", "photo-hero-v4"].includes(style.promptVersion)
+      ? options.expressions?.[figure.slotId]
+      : undefined;
     // Each try that comes back usable is kept; one the checks accept ends the tries, else the least clipped wins.
     let result: DrawnFigure | null = null;
     let accepted = false;
@@ -254,7 +264,8 @@ const CheckPhotoParams = Schema.Struct({
 
 /**
  * Checks one uploaded photo (D56): moderation with per-category thresholds, then the vision model, then the rules in
- * code. A refused photo is deleted at once. A passed photo is drawn only when the parent asks ("Draw {name}"). A main
+ * code. A refused photo is deleted at once. A passed photo is drawn when the parent asks ("Draw {name}"), or at once
+ * when it's an extra photo of someone already drawn ("Draw again with another photo", D62). A main
  * photo that passes has the person's extra photos checked again against it, so none of someone else stays.
  */
 export const checkPhoto = defineTask({
@@ -307,12 +318,13 @@ export const checkPhoto = defineTask({
             )
           : null;
 
-      const status = yield* step(
+      // Named apart from the old "store" step, whose checkpoint held only the status, so a run from before replays it.
+      const { status, redraw } = yield* step(
         ctx,
-        "store",
+        "store and redraw",
         Effect.gen(function* () {
           const row = yield* currentUpload(bookId, slotId, uploadId, pose);
-          if (!row) return "stale" as const;
+          if (!row) return { status: "stale" as const, redraw: null };
           const book = yield* loadBook(bookId).pipe(Effect.orDie);
           const slot = book.manifest.characterSlots.find((candidate) => candidate.slotId === slotId);
           const [person] = yield* Database.query((db) =>
@@ -335,10 +347,12 @@ export const checkPhoto = defineTask({
             ...(result.status === "refused" ? { photoKey: null, photoDeletedAt: new Date() } : {}),
           };
           if (pose) {
-            // A passing extra photo changes what the person's sheet is drawn from: their sheet goes, and drawing them
-            // again uses one of their drawings (D56). A refused one leaves the sheet as it was.
-            yield* Database.query((db) =>
-              db.transaction(async (tx) => {
+            // A passing extra photo changes what the person's sheet is drawn from. Added to a drawn person ("Draw
+            // again with another photo", D62), it starts their next drawing at once, a fresh sheet from every photo,
+            // which uses one of their drawings; the old sheet shows until the new one is stored. Otherwise their
+            // sheet goes and "Draw {name}" draws it. A refused one leaves the sheet as it was.
+            const nextDraw = yield* Database.query((db) =>
+              db.transaction(async (tx): Promise<number | null> => {
                 const stored = await tx
                   .update(schema.bookPosePhoto)
                   .set(outcome)
@@ -351,7 +365,27 @@ export const checkPhoto = defineTask({
                     ),
                   )
                   .returning({ pose: schema.bookPosePhoto.pose });
-                if (result.status !== "passed" || stored.length === 0) return;
+                if (result.status !== "passed" || stored.length === 0) return null;
+                const [started] = await tx
+                  .update(schema.bookLikeness)
+                  .set({ draws: sql`${schema.bookLikeness.draws} + 1`, drawing: true })
+                  .where(
+                    and(
+                      eq(schema.bookLikeness.bookId, bookId),
+                      eq(schema.bookLikeness.slotId, slotId),
+                      isNotNull(schema.bookLikeness.sheetKey),
+                      eq(schema.bookLikeness.drawing, false),
+                      sql`${schema.bookLikeness.draws} < ${MAX_SHEET_DRAWS}`,
+                    ),
+                  )
+                  .returning({ draws: schema.bookLikeness.draws });
+                if (started) {
+                  await tx
+                    .update(schema.book)
+                    .set({ likenessStatus: "drawing" })
+                    .where(and(eq(schema.book.id, bookId), eq(schema.book.status, "draft")));
+                  return started.draws;
+                }
                 const cleared = await tx
                   .update(schema.bookLikeness)
                   .set({ sheetKey: null, expressionsKey: null })
@@ -368,9 +402,10 @@ export const checkPhoto = defineTask({
                     .update(schema.book)
                     .set({ likenessStatus: "waiting" })
                     .where(and(eq(schema.book.id, bookId), eq(schema.book.status, "draft")));
+                return null;
               }),
             );
-            return result.status;
+            return { status: result.status, redraw: nextDraw };
           }
           yield* Database.query((db) =>
             db
@@ -384,9 +419,21 @@ export const checkPhoto = defineTask({
                 ),
               ),
           );
-          return result.status;
+          return { status: result.status, redraw: null };
         }),
       );
+      if (redraw !== null)
+        yield* step(
+          ctx,
+          "spawn redraw",
+          Jobs.use((jobs) =>
+            jobs.spawn(
+              drawLikenessSheet,
+              { bookId, slotId, draw: redraw, drawId: `d${redraw}-${uploadId.slice(3, 11)}` },
+              { idempotencyKey: `likeness.sheet:${bookId}:${slotId}:photo:${uploadId}` },
+            ),
+          ).pipe(Effect.orDie, Effect.as(redraw)),
+        );
       if (!pose && status === "passed")
         yield* step(
           ctx,
@@ -567,9 +614,8 @@ export const drawLikenessSheet = defineTask({
 });
 
 /**
- * Draws every figure of one page, as version `version` (D57: 1 from the order, 2 a parent's change, higher an
- * operator's redo), from the approved sheets and never the photo. The last page of an order to finish moves the book
- * on to page changes.
+ * Draws every figure of one page, as version `version` (D57: 1 from the order; a parent's change draws 2 and 3, D62),
+ * from the approved sheets and never the photo. The last page of an order to finish moves the book on to page changes.
  */
 export const drawPage = defineTask({
   name: "page.figure",
@@ -620,16 +666,10 @@ export const drawPage = defineTask({
                   set: values,
                 });
             }
-            await tx
-              .update(schema.bookPage)
-              .set({ ready: true })
-              .where(
-                and(
-                  eq(schema.bookPage.bookId, bookId),
-                  eq(schema.bookPage.pageId, pageId),
-                  eq(schema.bookPage.latestVersion, version),
-                ),
-              );
+            // Ready once every version up to the latest is drawn: a change draws two at once (D62).
+            await tx.execute(sql`update book_page set ready = true
+              where book_id = ${bookId} and page_id = ${pageId} and latest_version <= (
+                select count(distinct version) from book_page_art where book_id = ${bookId} and page_id = ${pageId})`);
             // The order's last page moves the book on; a page change or redo leaves the status alone.
             await tx.execute(sql`update book set status = 'changes'
               where id = ${bookId} and status = 'making'

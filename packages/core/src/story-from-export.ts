@@ -316,7 +316,7 @@ export const convertExport = async (options: {
       fonts,
       textStyles: layout.textStyles,
       characterSlots,
-      photo: { styleReference, styleWords: config.styleWords, promptVersion: "photo-hero-v3" },
+      photo: { styleReference, styleWords: config.styleWords, promptVersion: "photo-hero-v4" },
       pages,
     }),
   );

@@ -93,7 +93,12 @@ test("authoring: an invited author writes, checks, and publishes a story, and a 
   // The photo style: a crop of a painted page and the style in words, for every family's sheets.
   await author.getByLabel("Style reference").setInputFiles(art("style/reference.svg"));
   await author.getByLabel("The style in words").fill("flat shapes and a thin dark outline");
+  // The likeness level (D62): storybook by default; this story asks for faithful sheets.
+  await expect(author.getByRole("radio", { name: /^Storybook/ })).toBeChecked();
+  await author.getByRole("radio", { name: /^Faithful/ }).check();
   await save(author);
+  await author.reload();
+  await expect(author.getByRole("radio", { name: /^Faithful/ })).toBeChecked();
   await evidence(author, "author-2-story-and-type");
 
   // A draft's files are the author's alone until a version is published.

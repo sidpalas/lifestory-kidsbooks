@@ -14,6 +14,10 @@ import {
   LookChoices,
   MAX_PAGE_CHANGES,
   MAX_SHEET_DRAWS,
+  PAGE_CHANGE_VERSIONS,
+  type PageChangeChip,
+  pageChangeChips,
+  pageChangeNote,
   type PhotoPose,
   policyVersion,
   ProofContent,
@@ -299,8 +303,9 @@ export const setLook = Effect.fn("bookFlow.setLook")(function* (
 
 /**
  * Draws one person's sheet (D56, Sid 2026-11-25): "Draw {name}" once their photo has passed and they have no sheet
- * (the first, or after a new photo), or a note on their current sheet. Each uses one of the person's
- * MAX_SHEET_DRAWS drawings; nobody else's sheet changes.
+ * (the first, or after a new photo), a note on their current sheet, which edits it, or "Draw {name} again" with no
+ * note, a fresh sheet from the same photos (D62). Each uses one of the person's MAX_SHEET_DRAWS drawings; nobody
+ * else's sheet changes.
  */
 export const drawSheet = Effect.fn("bookFlow.drawSheet")(function* (
   userId: string,
@@ -328,9 +333,8 @@ export const drawSheet = Effect.fn("bookFlow.drawSheet")(function* (
   if (checking) return yield* new InvalidInput({ message: `Wait for the check of ${person.name}'s photos to finish.` });
   if ((person.draws ?? 0) >= MAX_SHEET_DRAWS)
     return yield* new InvalidInput({ message: `You've used all ${MAX_SHEET_DRAWS} drawings of ${person.name}.` });
+  // With a sheet, no note is "Draw again" (D62): a fresh sheet from the same photos, the way the first was drawn.
   const note = person.sheetKey ? (input.note ?? "").trim().slice(0, 300) : "";
-  if (person.sheetKey && !note)
-    return yield* new InvalidInput({ message: `Write what to change about ${person.name}.` });
   const draw = (person.draws ?? 0) + 1;
   // Only one drawing starts per person: the update matches only while nobody else started it meanwhile.
   const started = yield* Database.query((db) =>
@@ -399,17 +403,28 @@ export const orderBook = Effect.fn("bookFlow.order")(function* (userId: string, 
 });
 
 /**
- * A parent's change to one page (D57): redraws its figures from the approved sheet with the note, as version 2.
- * At most 3 pages per book, once each; the parent then keeps either version.
+ * A parent's change to one page (D57): redraws its figures from the approved sheet with the parent's feedback, as two
+ * new versions, 2 and 3 (D62): the chips they picked, each a fixed instruction, then their own words. At most 3 pages
+ * per book, once each; the parent then keeps the original or either new version. The chips are stored with the change.
  */
 export const requestPageChange = Effect.fn("bookFlow.pageChange")(function* (
   userId: string,
-  input: { readonly bookId: string; readonly pageId: string; readonly note: string },
+  input: {
+    readonly bookId: string;
+    readonly pageId: string;
+    readonly note: string;
+    readonly chips?: ReadonlyArray<PageChangeChip>;
+  },
 ) {
   const book = yield* editableBook(userId, input.bookId);
   yield* requireStatus(book, ["changes"], "Pages can be changed once the book is drawn, before it's sent for review.");
   const note = input.note.trim().slice(0, 300);
-  if (note.length === 0) return yield* new InvalidInput({ message: "Say what to change on the page." });
+  // A narrower likeness chip implies "doesn't look like them".
+  const picked = new Set(input.chips ?? []);
+  for (const chip of pageChangeChips) if ("parent" in chip && picked.has(chip.id)) picked.add(chip.parent);
+  const chips = pageChangeChips.filter((chip) => picked.has(chip.id)).map((chip) => chip.id);
+  if (note.length === 0 && chips.length === 0)
+    return yield* new InvalidInput({ message: "Pick what's wrong, or say what to change on the page." });
   const pages = yield* Database.query((db) =>
     db.select().from(schema.bookPage).where(eq(schema.bookPage.bookId, book.id)),
   );
@@ -418,25 +433,36 @@ export const requestPageChange = Effect.fn("bookFlow.pageChange")(function* (
   if (page.latestVersion > 1) return yield* new InvalidInput({ message: "This page was changed already." });
   if (pages.filter((candidate) => candidate.latestVersion > 1).length >= MAX_PAGE_CHANGES)
     return yield* new InvalidInput({ message: `You've changed ${MAX_PAGE_CHANGES} pages, the most a book allows.` });
-  yield* spawnPageVersion(book.id, input.pageId, 2, note);
-});
-
-const spawnPageVersion = (bookId: string, pageId: string, version: number, note: string) =>
-  Effect.gen(function* () {
-    yield* Database.query((db) =>
-      db
-        .update(schema.bookPage)
-        .set({ latestVersion: version, ready: false, changeNote: note })
-        .where(and(eq(schema.bookPage.bookId, bookId), eq(schema.bookPage.pageId, pageId))),
-    );
-    yield* Jobs.use((jobs) =>
-      jobs.spawn(
-        drawPage,
-        { bookId, pageId, version, note },
-        { idempotencyKey: `page.figure:${bookId}:${pageId}:v${version}` },
+  const versions = Array.from({ length: PAGE_CHANGE_VERSIONS }, (_, index) => page.latestVersion + 1 + index);
+  // Only one change starts per page: the update matches only while the page is still unchanged.
+  const [started] = yield* Database.query((db) =>
+    db
+      .update(schema.bookPage)
+      .set({ latestVersion: versions.at(-1)!, ready: false, changeNote: note || null, changeChips: chips })
+      .where(
+        and(
+          eq(schema.bookPage.bookId, book.id),
+          eq(schema.bookPage.pageId, input.pageId),
+          eq(schema.bookPage.latestVersion, page.latestVersion),
+        ),
+      )
+      .returning({ pageId: schema.bookPage.pageId }),
+  );
+  if (!started) return yield* new InvalidInput({ message: "This page was changed already." });
+  const prompt = pageChangeNote(chips, note);
+  yield* Effect.forEach(
+    versions,
+    (version) =>
+      Jobs.use((jobs) =>
+        jobs.spawn(
+          drawPage,
+          { bookId: book.id, pageId: input.pageId, version, note: prompt },
+          { idempotencyKey: `page.figure:${book.id}:${input.pageId}:v${version}` },
+        ),
       ),
-    );
-  });
+    { discard: true },
+  );
+});
 
 /** Keeps the original drawing of a changed page, or uses the new one (D57). */
 export const choosePageVersion = Effect.fn("bookFlow.chooseVersion")(function* (

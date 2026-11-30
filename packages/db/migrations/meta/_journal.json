@@ -204,6 +204,13 @@
       "when": 1795716908870,
       "tag": "0028_drop-book-cover",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796067882534,
+      "tag": "0029_page_change_chips",
+      "breakpoints": true
     }
   ]
 }

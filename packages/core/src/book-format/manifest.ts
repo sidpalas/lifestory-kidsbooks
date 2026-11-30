@@ -208,9 +208,14 @@ export const PhotoStyle = Schema.Struct({
    * The prompt set, pinned per story version so a later prompt change never redraws a published story differently.
    * v1 dresses each figure as on the sheet; v2 keeps the clothes the illustrator drew on each page (a space suit, rain
    * gear) and takes only the person from the sheet. v3 also shows each figure the person's expressions (D56), so a
-   * sleeping or sad page has the person's own closed eyes or frown to copy.
+   * sleeping or sad page has the person's own closed eyes or frown to copy. v4 reads `likeness` (D62).
    */
-  promptVersion: Schema.Literals(["photo-hero-v1", "photo-hero-v2", "photo-hero-v3"]),
+  promptVersion: Schema.Literals(["photo-hero-v1", "photo-hero-v2", "photo-hero-v3", "photo-hero-v4"]),
+  /**
+   * How closely the sheet draws the person (D62), the author's choice: "storybook" (the default) matches the book's art
+   * most closely; "faithful" draws the face with realistic proportions and more detail. Read from photo-hero-v4 on.
+   */
+  likeness: Schema.optionalKey(Schema.Literals(["storybook", "faithful"])),
 });
 export type PhotoStyle = typeof PhotoStyle.Type;
 

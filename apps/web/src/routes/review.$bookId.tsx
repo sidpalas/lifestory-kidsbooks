@@ -6,6 +6,7 @@
 // decision sit in a column beside the pages, the decision kept in view while scrolling.
 import {
   type BookStatus,
+  pageChangeChips,
   Forbidden,
   NotAuthenticated,
   NotFound,
@@ -77,7 +78,7 @@ function Review() {
     const state = flow.pages.find((candidate) => candidate.pageId === page.pageId);
     return state ? [{ page, index, state }] : [];
   });
-  const changed = drawn.filter(({ state }) => state.changeNote);
+  const changed = drawn.filter(({ state }) => state.latestVersion > 1);
   const clipped = drawn.filter(({ state }) =>
     state.versions.some((v) => v.version === state.chosenVersion && v.clippedShare > FLAG_CLIPPED),
   );
@@ -268,7 +269,17 @@ function Review() {
                         <span className="text-amber-700"> · {Math.round(version.clippedShare * 100)}% clipped</span>
                       )}
                     </p>
-                    {state?.changeNote && <p className="text-muted-foreground">Parent asked: "{state.changeNote}"</p>}
+                    {state && state.latestVersion > 1 && (
+                      <p className="text-muted-foreground">
+                        Parent asked:{" "}
+                        {[
+                          ...pageChangeChips
+                            .filter((chip) => state.changeChips.includes(chip.id))
+                            .map((chip) => chip.label),
+                          ...(state.changeNote ? [`"${state.changeNote}"`] : []),
+                        ].join(", ")}
+                      </p>
+                    )}
                     {rewritten.length > 0 && (
                       <div
                         className="flex flex-col gap-1 rounded border-l-2 border-amber-500 bg-amber-50 p-2"

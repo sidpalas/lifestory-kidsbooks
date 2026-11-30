@@ -12,6 +12,9 @@ import {
   photoPoses,
   MAX_PAGE_CHANGES,
   MAX_SHEET_DRAWS,
+  type PageChangeChip,
+  pageChangeChips,
+  pageFigures,
   unwrapResult,
 } from "@lifestory/core/contracts";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
@@ -289,7 +292,7 @@ function ConsentStep({ bookId, retention }: { bookId: string; retention: DataRet
     <section className="flex flex-col gap-3 rounded-md border p-4 text-sm" data-testid="book-step">
       <h2 className="text-base font-semibold">Before you add photos</h2>
       <p className="text-muted-foreground">
-        You'll add one photo of each person, and we draw them into the story. <Policies />
+        You'll add up to three photos of each person, and we draw them into the story. <Policies />
       </p>
       {statements.map((statement) => (
         <label key={statement.id} className="flex items-start gap-2">
@@ -420,10 +423,11 @@ function PhotoStep({ view }: { view: BookView }) {
   return (
     <section className="flex flex-col gap-3" aria-labelledby="photos-heading" data-testid="book-step">
       <h2 id="photos-heading" className="text-base font-semibold">
-        A photo of each person
+        Photos of each person
       </h2>
       <p className="text-sm text-muted-foreground">
-        One person, facing the camera, in good light. We check each photo in a few seconds.
+        Start with one photo of each person's face: just them, facing the camera, in good light. Two more of each make a
+        much better likeness. We check each photo in a few seconds.
       </p>
       <div className="grid items-start gap-3 md:grid-cols-2">
         {view.manifest.characterSlots.map((slot) => (
@@ -515,6 +519,8 @@ const checkText = (uploading: boolean, status: string | null) =>
           ? "We can't use this photo."
           : "No photo yet.";
 
+const poseInputId = (slotId: string, pose: PhotoPose) => `pose-input-${slotId}-${pose}`;
+
 /** An extra photo's slot (D56): optional, one photo, with its own buttons and drop target. */
 function PoseSlot({ view, slotId, name, pose }: { view: BookView; slotId: string; name: string; pose: PhotoPose }) {
   const info = photoPoses.find((candidate) => candidate.id === pose)!;
@@ -534,7 +540,10 @@ function PoseSlot({ view, slotId, name, pose }: { view: BookView; slotId: string
       {/* The buttons sit beside the label when the card has room and wrap below it when it doesn't. */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex min-w-0 grow basis-48 flex-col gap-0.5">
-          <p className="font-medium">{info.label}</p>
+          <p className="font-medium">
+            {info.label}
+            {info.recommended && <span className="font-normal text-muted-foreground"> · recommended</span>}
+          </p>
           <p className="text-muted-foreground">{info.hint}</p>
           {(uploading || photo) && (
             <p data-testid={`pose-status-${slotId}-${pose}`}>{checkText(uploading, photo?.checkStatus ?? null)}</p>
@@ -545,6 +554,7 @@ function PoseSlot({ view, slotId, name, pose }: { view: BookView; slotId: string
             <img src={fileUrl(photo.photoKey)} alt={`${name}: ${info.label.toLowerCase()}`} className="h-12 rounded" />
           )}
           <FileInput
+            id={poseInputId(slotId, pose)}
             label=""
             aria-label={`${info.label} (${name})`}
             buttonText={photo?.photoKey ? "Choose another" : "Choose a photo"}
@@ -645,7 +655,8 @@ function PhotoCard({ view, slotId }: { view: BookView; slotId: string }) {
       {likeness.checkStatus === "passed" && (
         <>
           <p className="text-xs text-muted-foreground">
-            More photos help us draw {name} from every side. They're optional; we recommend at least one.
+            Two more photos make a much better likeness of {name}: smiling, and the whole body. They're optional, so you
+            can go on with one.
           </p>
           <ul className="flex flex-col gap-2" aria-label={`More photos of ${name}`}>
             {photoPoses.map((pose) => (
@@ -692,8 +703,8 @@ function PreviewStep({ view }: { view: BookView }) {
         Your characters
       </h2>
       <p className="text-sm text-muted-foreground">
-        Draw each person once their photo is right. You get {MAX_SHEET_DRAWS} drawings of each person: the first, then a
-        note on their sheet or a new photo uses one.
+        Draw each person once their photo is right. You get {MAX_SHEET_DRAWS} drawings of each person: the first, then
+        drawing them again, adding a photo or a note on their sheet uses one.
       </p>
       <div className="grid gap-3 md:grid-cols-2">
         {manifest.characterSlots.map((slot) => (
@@ -736,6 +747,10 @@ function SheetCard({ view, slotId }: { view: BookView; slotId: string }) {
   const { error, pending, run } = useStep();
   const left = MAX_SHEET_DRAWS - likeness.draws;
   const drawingsLeft = `${left} ${left === 1 ? "drawing" : "drawings"} left`;
+  // "Draw again with another photo" (D62) fills the next empty extra-photo slot; the check starts the drawing.
+  const emptyPose = photoPoses.find(
+    (pose) => !likeness.poses.some((photo) => photo.pose === pose.id && photo.checkStatus !== "refused"),
+  );
   return (
     <figure className="flex flex-col gap-2 rounded-md border p-3 text-sm" data-testid={`sheet-card-${slotId}`}>
       {likeness.sheetKey && (
@@ -771,6 +786,36 @@ function SheetCard({ view, slotId }: { view: BookView; slotId: string }) {
         </Button>
       ) : (
         <>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              className="w-fit"
+              disabled={pending}
+              onClick={() => run(() => drawSheetFn({ data: { bookId: view.book.id, slotId } }))}
+            >
+              Draw {name} again ({drawingsLeft})
+            </Button>
+            {emptyPose && (
+              <Button
+                variant="outline"
+                className="w-fit"
+                disabled={pending}
+                onClick={() => {
+                  const input = document.getElementById(poseInputId(slotId, emptyPose.id));
+                  input?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  input?.click();
+                }}
+              >
+                Draw again with another photo
+              </Button>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Draw again starts afresh from the same photos.
+            {emptyPose &&
+              ` With another photo, add "${emptyPose.label.toLowerCase()}" and we draw ${name} once it passes.`}{" "}
+            Or say what to change:
+          </p>
           <textarea
             aria-label={`What to change about ${name}`}
             placeholder="Anything to change? For example: curlier hair, freckles."
@@ -965,19 +1010,38 @@ function FinishBook({ view, canEdit }: { view: BookView; canEdit: boolean }) {
   );
 }
 
-/** Under the shown page: ask for a change to it, or choose between its versions (D57). */
+/** The chips' labels, with the people on the page for "Doesn't look like them". */
+const chipLabel = (chip: (typeof pageChangeChips)[number], names: string) =>
+  chip.id === "likeness" && names ? `Doesn't look like ${names}` : chip.label;
+
+/** What the parent asked for on a changed page: the chips they picked, then their words. */
+const askedFor = (page: Flow["pages"][number], names: string) =>
+  [
+    ...pageChangeChips.filter((chip) => page.changeChips.includes(chip.id)).map((chip) => chipLabel(chip, names)),
+    ...(page.changeNote ? [`"${page.changeNote}"`] : []),
+  ].join(", ");
+
+/**
+ * Under the shown page: ask for a change to it, with feedback chips and words, or choose between its versions (D57).
+ * A change draws two new versions (D62), so the parent keeps the original or either new one.
+ */
 export function PageChange({ view, pageId, canEdit }: { view: BookView; pageId: string; canEdit: boolean }) {
   const page = view.flow.pages.find((candidate) => candidate.pageId === pageId);
   const [note, setNote] = useState("");
+  const [chips, setChips] = useState<ReadonlyArray<PageChangeChip>>([]);
   const { error, pending, run } = useStep();
   if (!page || view.flow.status !== "changes" || !canEdit) return null;
   const used = view.flow.pages.filter((candidate) => candidate.latestVersion > 1).length;
   const index = view.manifest.pages.findIndex((candidate) => candidate.pageId === pageId);
+  const names = [...new Set(pageFigures(view.manifest.pages[index]!).map((figure) => figure.slotId))]
+    .map((slotId) => view.roles.find((role) => role.slotId === slotId)?.person.name)
+    .filter(Boolean)
+    .join(" or ");
   if (page.latestVersion > 1) {
-    if (!page.ready) return <p className="text-sm">Redrawing this page: "{page.changeNote}"…</p>;
+    if (!page.ready) return <p className="text-sm">Drawing two new versions of this page: {askedFor(page, names)}…</p>;
     return (
       <div className="flex flex-col gap-2 text-sm" data-testid="page-versions">
-        <p>You asked: "{page.changeNote}". Keep the one you like.</p>
+        <p>You asked: {askedFor(page, names)}. Keep the one you like.</p>
         <div className="flex flex-wrap gap-3">
           {page.versions.map((version) => (
             <div key={version.version} className="flex flex-col items-start gap-1">
@@ -1004,7 +1068,9 @@ export function PageChange({ view, pageId, canEdit }: { view: BookView; pageId: 
                   ? "Chosen"
                   : version.version === 1
                     ? "Keep the original"
-                    : "Use the new one"}
+                    : page.versions.length > 2
+                      ? `Use new version ${version.version - 1}`
+                      : "Use the new one"}
               </Button>
             </div>
           ))}
@@ -1014,19 +1080,52 @@ export function PageChange({ view, pageId, canEdit }: { view: BookView; pageId: 
     );
   }
   if (used >= MAX_PAGE_CHANGES) return null;
+  const toggle = (id: PageChangeChip) =>
+    setChips((current) =>
+      current.includes(id)
+        ? // Turning off "doesn't look like" turns off what it narrowed to.
+          current.filter((chip) => chip !== id && !(id === "likeness" && chip.startsWith("likeness-")))
+        : [...current, id],
+    );
+  const chip = (option: (typeof pageChangeChips)[number]) => (
+    <Button
+      key={option.id}
+      type="button"
+      size="sm"
+      variant={chips.includes(option.id) ? "default" : "outline"}
+      aria-pressed={chips.includes(option.id)}
+      onClick={() => toggle(option.id)}
+    >
+      {chipLabel(option, names)}
+    </Button>
+  );
   return (
     <form
       className="flex flex-col gap-2 text-sm"
+      data-testid="page-change"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (await run(() => requestPageChangeFn({ data: { bookId: view.book.id, pageId, note } }))) setNote("");
+        if (await run(() => requestPageChangeFn({ data: { bookId: view.book.id, pageId, note, chips } }))) {
+          setNote("");
+          setChips([]);
+        }
       }}
     >
+      <p className="text-xs text-muted-foreground">
+        Change the drawing on this page ({MAX_PAGE_CHANGES - used} of {MAX_PAGE_CHANGES} left): we draw it twice more,
+        and you keep the one you like. For something wrong on every page, such as the hair, write to us instead.
+      </p>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="What's wrong with this drawing">
+        {pageChangeChips.filter((option) => !("parent" in option)).map(chip)}
+      </div>
+      {chips.includes("likeness") && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="What doesn't look right">
+          <span className="text-xs text-muted-foreground">What most?</span>
+          {pageChangeChips.filter((option) => "parent" in option).map(chip)}
+        </div>
+      )}
       <label className="flex flex-col gap-1 text-xs">
-        <span className="text-muted-foreground">
-          Change the drawing on this page ({MAX_PAGE_CHANGES - used} of {MAX_PAGE_CHANGES} left). For something wrong on
-          every page, such as the hair, write to us instead.
-        </span>
+        <span className="text-muted-foreground">Anything else (optional)</span>
         <textarea
           aria-label="What to change on this page"
           className="min-h-16 rounded-md border bg-transparent p-2 text-sm"
@@ -1035,7 +1134,12 @@ export function PageChange({ view, pageId, canEdit }: { view: BookView; pageId: 
           onChange={(event) => setNote(event.target.value)}
         />
       </label>
-      <Button type="submit" size="sm" className="w-fit" disabled={pending || note.trim() === ""}>
+      <Button
+        type="submit"
+        size="sm"
+        className="w-fit"
+        disabled={pending || (note.trim() === "" && chips.length === 0)}
+      >
         Redraw this page
       </Button>
       <Alert text={error} />

@@ -1,0 +1,1 @@
+ALTER TABLE "book_page" ADD COLUMN "change_chips" jsonb DEFAULT '[]'::jsonb NOT NULL;

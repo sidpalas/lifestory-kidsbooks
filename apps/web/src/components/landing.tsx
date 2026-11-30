@@ -14,7 +14,7 @@ import { Button } from "~/components/ui/button";
 // URL, and browsers and Cloudflare (which keep static images for 4 hours) can't keep showing the old one.
 
 const DESCRIPTION =
-  "Picture books written and illustrated by people, starring your family. Upload a photo of each person, and the illustrator's art is redrawn with them in the book's style, then printed and shipped to you.";
+  "Picture books written and illustrated by people, starring your family. Upload a few photos of each person, and the illustrator's art is redrawn with them in the book's style, then printed and shipped to you.";
 
 export const landingHead = ({ url }: { url: string }) => ({
   meta: [
@@ -45,7 +45,7 @@ const steps = [
   },
   {
     title: "Add your family",
-    text: "Upload one photo per person. You see each of them drawn in the book's style before you order, and can ask for changes.",
+    text: "Upload up to three photos of each person. You see each of them drawn in the book's style before you order, and can ask for changes.",
   },
   {
     title: "Get your book",
@@ -70,8 +70,8 @@ export function Landing({ retention }: { retention: DataRetention }) {
               Picture books starring your family
             </h1>
             <p className="text-lg text-muted-foreground">
-              Real stories by human authors and illustrators. Add a photo of each family member, and they appear on
-              every page.
+              Real stories by human authors and illustrators. Add photos of each family member, and they appear on every
+              page.
             </p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <Button asChild size="lg">
@@ -127,9 +127,9 @@ export function Landing({ retention }: { retention: DataRetention }) {
           <div className="flex flex-col gap-3">
             <h2 className="text-2xl font-semibold">The illustrator's art, with your family in it</h2>
             <p className="text-muted-foreground">
-              Every page starts as a real illustrator's artwork. From your photo, AI draws each person as a character in
-              that illustrator's style, and you approve these character sheets before you order. Only the characters are
-              then redrawn on each page; everything else stays as the illustrator drew it.
+              Every page starts as a real illustrator's artwork. From your photos, AI draws each person as a character
+              in that illustrator's style, and you approve these character sheets before you order. Only the characters
+              are then redrawn on each page; everything else stays as the illustrator drew it.
             </p>
             <p className="text-muted-foreground">
               {retentionCopy[retention].landing} We delete them after you order. A person reviews every book before it

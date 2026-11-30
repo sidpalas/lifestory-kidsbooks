@@ -23,6 +23,7 @@ import {
   LookChoices,
   NotAuthenticated,
   NotFound,
+  PageChangeChip,
   ResultSchema,
   StoryManifest,
   TextStyleName,
@@ -75,7 +76,16 @@ export const orderBookFn = createServerFn({ method: "POST" })
   .handler(({ data }) => respond((user) => orderBook(user.id, data.bookId)));
 
 export const requestPageChangeFn = createServerFn({ method: "POST" })
-  .validator(Schema.toStandardSchemaV1(Schema.Struct({ bookId: Schema.String, pageId: Schema.String, note: Note })))
+  .validator(
+    Schema.toStandardSchemaV1(
+      Schema.Struct({
+        bookId: Schema.String,
+        pageId: Schema.String,
+        note: Note,
+        chips: Schema.optionalKey(Schema.Array(PageChangeChip)),
+      }),
+    ),
+  )
   .handler(({ data }) => respond((user) => requestPageChange(user.id, data)));
 
 export const choosePageVersionFn = createServerFn({ method: "POST" })

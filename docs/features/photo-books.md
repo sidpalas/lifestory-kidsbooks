@@ -2,11 +2,15 @@
 
 ## What it is
 
-A parent puts their family into a story (D56): one photo per role, checked in seconds (`photo.check`), then a
-"Draw {name}" for each person's character sheet (`likeness.sheet`), with no cover preview: the cover is drawn with the pages after the order; three drawings per
-person, where a note that edits their sheet or a new photo uses one, and "Make my book", which is the order (D57). The order deletes the photos, unless the parent
+A parent puts their family into a story (D56, D62): a main photo per role and two recommended extra photos (smiling,
+and the full body), each checked in seconds (`photo.check`), then a "Draw {name}" for each person's character sheet
+(`likeness.sheet`), at the likeness level the story's author set (storybook or faithful), with no cover preview: the
+cover is drawn with the pages after the order; three drawings per person, where "Draw {name} again" (a fresh sheet
+from the same photos), "Draw again with another photo", a note that edits their sheet, or a new photo uses one, and
+"Make my book", which is the order (D57). The order deletes the photos, unless the parent
 opted in to photo review, and draws every figure on every page from the approved sheets (`book.make`,
-`page.figure`). The parent then changes up to 3 pages, keeping the original or the new version of each, approves a
+`page.figure`). The parent then changes up to 3 pages, each with feedback chips and words and drawn twice (D62), keeping the
+original or either new version, approves a
 proof, which sends the book for review. The operator only decides: refuses the book with a reason on the book, on
 pages, or both, or approves it for print (`book.release`). Built on the fakes; the Dream Adventure import and a real-provider run are still to come.
 
@@ -18,8 +22,14 @@ pages, or both, or approves it for print (`book.release`). Built on the fakes; t
 - `/books/<id>`: the steps above the editor (`components/book/photo-book.tsx`): consent, a photo per role
   (`POST /api/books/<id>/photos`, resized to 1536 px in the browser; chosen with the button or dropped on that
   person's card, where a drop of several files or a non-photo uploads nothing and says why; on touch screens a
-  "Take a photo" button opens the rear camera, since Android 14+ Chrome's picker doesn't offer it), up to three optional extra photos per person, one slot per pose with its own buttons and drop target (the hair and angle slots need no face in view), each person's look read from the photo to confirm or correct (swatches, "From the photo" or "You set this"), "Draw {name}", their sheet and six expressions with a note for another drawing (drawings left shown),
-  "Make my book" once everyone is drawn, then the page-change form under each page and "Read your book": two steps in order above the
+  "Take a photo" button opens the rear camera, since Android 14+ Chrome's picker doesn't offer it), up to three optional extra photos per person, one slot per pose with its own buttons and drop target ("Smiling,
+  turned a little" and "Full body or waist up" marked recommended, then the hair; the full-body and hair slots need
+  no face in view), each person's look read from the photo to confirm or correct (swatches, "From the photo" or "You set this"), "Draw {name}", their sheet and six expressions with "Draw {name} again", "Draw again with another photo" (opens the
+  next empty extra slot's picker; the drawing starts once that photo passes) and a note for another drawing (drawings
+  left shown),
+  "Make my book" once everyone is drawn, then the page-change form under each page (chips "Doesn't look like
+  {names}", which opens face, hair, age, build and skin, "Looks out of place in the book" and "Something's wrong in
+  the picture", plus optional words; two new versions to choose from) and "Read your book": two steps in order above the
   editor (read every page, with the changed pages linked; make a proof and approve it, which sends the book for
   review in the same click), one marked current, a step with a redraw or a render under way marked in progress. Only
   a proof of the book as it is now (cast, text, chosen drawings) offers "Approve and send for review", and none while
@@ -31,6 +41,8 @@ pages, or both, or approves it for print (`book.release`). Built on the fakes; t
   full-size link, for every family member, viewers included; display only, never a printed page.
 - The draft book's photo, preview and order steps, then its page-change and review steps: owner and editor. Drafts
   are hidden from Our books and from the story page's list of the family's books.
+- `/author/<storyId>` (D37), Photo style: the likeness level, "Storybook (recommended)" or "Faithful" (D62), stored
+  as `photo.likeness`; choosing one moves the draft to prompt version `photo-hero-v4`, which reads it.
 - `/policies/terms`, `/policies/privacy`, `/policies/child-safety` (D58), public, from `apps/web/src/policies/*.md`
   rendered with marked; linked from the landing footer, the photo step and the order step. Bump `POLICY_VERSION`
   in `contracts.ts` with any text change.
@@ -53,7 +65,9 @@ pages, or both, or approves it for print (`book.release`). Built on the fakes; t
 ## Verify
 
 `mise run verify -- e2e -- photo-book` (`apps/web/e2e/photo-book.spec.ts`, about 60 s): a two-role book through the check with one
-bad photo, a refused two-file drop, a dropped photo and one from the camera input, a corrected hair length that reaches the sheet prompt, an extra photo of someone else refused, a back-of-head hair photo the comparison can't place passing with a warning, a new main photo rechecking the extra photos, and the passing ones sent to the sheet, "Draw {name}" for each person, two notes using the child's last drawings while the grown-up's sheet stays, no cover generated through those drawings, a refused new photo for the child, the order with the photos gone from storage and the cover page drawn from the final sheets and each person's sheet and expressions kept and shown with the cast, three page changes with keep and use-new, the
+bad photo, a refused two-file drop, a dropped photo and one from the camera input, a corrected hair length that reaches the sheet prompt, an extra photo of someone else refused, a back-of-head hair photo the comparison can't place passing with a warning, a new main photo rechecking the extra photos, and the passing ones sent to the sheet, "Draw {name}" for each person, the recommended extra slots, a note and then "Draw again with another photo" using the child's last drawings (the full-body photo
+added after the main and smiling ones, drawn without the note), "Draw {name} again" for the grown-up from the same photos and prompt, no cover generated through those drawings, a refused new photo for the child, the order with the photos gone from storage and the cover page drawn from the final sheets and each person's sheet and expressions kept and shown with the cast, three page changes, each drawing two versions (one with the likeness chip narrowed to the face and words, one in
+words, one with a chip alone), the chips stored and turned into the figure prompt's sentences, with keep and use-new, the
 "Read your book" steps (the last page leading back to the proof, a proof out of date after a text edit with nothing to
 approve and the server refusing it, a new proof with the edit current, the card contained at 320 and 390 px, then
 "Approve and send for review"), the operator's character cards and decision contained at 320 and 390 px, the parent's rewritten text on the

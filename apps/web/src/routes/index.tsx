@@ -91,7 +91,7 @@ function NextStep() {
           Choose a story and make your first book
         </h2>
         <p className="text-sm text-muted-foreground">
-          Say who plays each part, with a photo of each of them, and every page is drawn with them.
+          Say who plays each part, with up to three photos of each of them, and every page is drawn with them.
         </p>
       </div>
       <ol className="grid grid-cols-3 gap-2 text-xs">

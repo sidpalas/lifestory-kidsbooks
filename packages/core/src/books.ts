@@ -19,7 +19,14 @@ import {
 import { agreementIssues, resolveText, tokenIssues } from "./book-format/text.ts";
 import { AppConfig } from "./config.ts";
 import type { BookFlow, BookRole, BookSummary, BookView, ProofContent } from "./contracts.ts";
-import { CastPerson, type FamilyPerson, PhotoCheckResult, type PhotoPose, photoPoses } from "./contracts.ts";
+import {
+  CastPerson,
+  type FamilyPerson,
+  type PageChangeChip,
+  PhotoCheckResult,
+  type PhotoPose,
+  photoPoses,
+} from "./contracts.ts";
 import { Database } from "./database.ts";
 import { BookExists, InvalidInput, NotFound } from "./errors.ts";
 import { requireFamilyAccess } from "./families.ts";
@@ -597,6 +604,7 @@ export const bookFlow = Effect.fn("books.flow")(function* (book: Effect.Success<
         chosenVersion: row.chosenVersion,
         ready: row.ready,
         changeNote: row.changeNote,
+        changeChips: row.changeChips as ReadonlyArray<PageChangeChip>,
         reviewNote: row.reviewNote,
         versions,
       },
