@@ -33,6 +33,6 @@ the story once without `--stock` for `stock.ts` to read, then again with it.
 
 Each PSD has the `plate`, `hero` and `foreground` groups `psd-export.py` reads, plus two hidden groups it skips:
 `guides` (the `original head hole`) and, on p03 and p05, `front zones` with a `front of: <occluder>` layer that marks where
-the child comes in front of that occluder. That layer is a proposal for the sandwich case
-(thread T-3a5d893e-d672-4ba3-bafd-0ce401886d77), not part of book format 4; without it the occluder covers the arm and
-held prop too.
+the child comes in front of that occluder. That layer was a proposal for the sandwich case,
+rejected (D56, "No sandwiches"): p03 and p05 are kept as examples of art the pipeline can't draw well, since the occluder
+covers the arm and held prop too.

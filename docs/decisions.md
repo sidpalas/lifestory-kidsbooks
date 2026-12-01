@@ -359,6 +359,14 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
     where scenery covers the body (a blanket over the torso), put it in a scenery occluder that also covers the
     shoulder and neck edge, so anything the model invents underneath stays hidden; draw a clear boundary between
     body and scenery (Sid wants Dream Adventure's p04 redrawn this way).
+  - **No sandwiches (Sid, 2026-12-01):** a figure is either wholly behind a piece of scenery or wholly in front of
+    it; nothing of the figure (a hand, a held rope) may come back in front of scenery that covers another part of
+    it. A scenery occluder covers the figure only along one edge where the body goes behind it, and the bald figure
+    carries nothing of the scenery. Tried and rejected: "front zones", masks that drew the figure again over an
+    occluder. They held on compact parts (a hand on a head) but on Dream Adventure p03 (legs behind a railing, a
+    rope in front of it, hands in front of the rope) every version read as a collage of seams once the drawing sat
+    a few pixels off the bald figure, and an automatic zone failed on one of two styles (thread
+    T-3a5d893e-d672-4ba3-bafd-0ce401886d77). Reopen only with a generation method that draws the scenery itself.
   - **Tint, on for every figure:** match the layer's RGB mean to the illustrator's bald figure on that page, and
     scale its contrast by that figure's std ÷ the layer's std, clamped to 0.6–1.2. It blended on the night pages
     p04 and p23; a multiply from the plate around the figure came out muddy.
