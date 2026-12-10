@@ -32,7 +32,7 @@ export default defineRailway(() => {
   // Both services run it, since either may start first; migrate.ts holds a lock, so concurrent runs are safe.
   const preDeploy = "node packages/db/src/migrate.ts";
 
-  const web = service("web (tanstack router)", {
+  const web = service("web", {
     source,
     build: { builder: "DOCKERFILE", dockerfilePath: "apps/web/Dockerfile" },
     preDeploy,
@@ -64,7 +64,7 @@ export default defineRailway(() => {
     },
   });
 
-  const worker = service("worker (absurd)", {
+  const worker = service("worker", {
     source,
     build: { builder: "DOCKERFILE", dockerfilePath: "apps/worker/Dockerfile" },
     preDeploy,
@@ -77,10 +77,8 @@ export default defineRailway(() => {
       LULU_CLIENT_KEY: web.env.LULU_CLIENT_KEY,
       LULU_CLIENT_SECRET: web.env.LULU_CLIENT_SECRET,
       LULU_CONTACT_EMAIL: web.env.LULU_CONTACT_EMAIL,
-      // Headless Chromium on the worker opens the web app's print page for PDF proofs (D27), over the private network:
-      // http://web.railway.internal:8080. Kept as set on Railway: a reference in a string would have to name the web
-      // service, which was renamed in the dashboard ("web (tanstack router)"), and the SDK can't join two references.
-      PRINT_APP_URL: preserve(),
+      // Headless Chromium on the worker opens the web app's print page for PDF proofs (D27), over the private network.
+      PRINT_APP_URL: "http://${{web.RAILWAY_PRIVATE_DOMAIN}}:${{web.PORT}}",
     },
   });
 
