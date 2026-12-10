@@ -209,7 +209,9 @@ export const LuluPrintProvider = Layer.effect(
       submit: (job) =>
         Effect.gen(function* () {
           // Lulu has no idempotency key, so a retry first looks for the job by our external ID. A crash between
-          // creating the job and recording it would otherwise print the book twice.
+          // creating the job and recording it would otherwise print the book twice. Only `search` filters (Lulu
+          // ignores an `external_id` query), and it finds a new job about a second after it's made (sandbox,
+          // 2026-12-10): a search right after a create misses it. A task's retry comes 20 s or more later (jobs.ts).
           const found = yield* request("GET", `/print-jobs/?search=${encodeURIComponent(job.externalId)}`).pipe(
             Effect.flatMap(decode(Schema.Struct({ results: Schema.Array(LuluJob) }))),
           );

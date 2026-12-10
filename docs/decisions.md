@@ -708,7 +708,8 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   sends it. Payment owns `book_order` and refunds; printing owns `print_order` (one per book order) and never writes
   `book_order`.
 - **Never twice:** the print order is unique per book order and claimed by one task. Its files go to keys derived
-  from its ID, and Lulu is searched by our `external_id` before a job is made. A webhook only moves an order forward,
+  from its ID, and Lulu is searched by our `external_id` before a job is made. Lulu's search finds a new job about a second after
+  it's made (sandbox, 2026-12-10), and a task's retry comes at least 20 s later, so a retry finds the job it made. A webhook only moves an order forward,
   and a stale report changes nothing. A proof or book a print order names can't be deleted (amends D32).
 - **State machine:** the status is a Postgres enum (`print_status`). `PRINT_TRANSITIONS` in `printing.ts` lists every
   allowed move: `preparing` → `held` or any provider state, `held` → `preparing` (only the operator's resend), and
