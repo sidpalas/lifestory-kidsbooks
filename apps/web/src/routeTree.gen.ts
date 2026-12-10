@@ -28,10 +28,12 @@ import { Route as ReviewBookIdRouteImport } from './routes/review.$bookId'
 import { Route as SetPasswordTokenRouteImport } from './routes/set-password.$token'
 import { Route as StoriesSlugRouteImport } from './routes/stories/$slug'
 import { Route as _devLogMeInEmailRouteImport } from './routes/[_][_]dev/log-me-in/$email'
+import { Route as _devPrintBookIdRouteImport } from './routes/[_][_]dev/print.$bookId'
 import { Route as FamilyBooksIndexRouteImport } from './routes/_family/books/index'
 import { Route as FamilyStoriesIndexRouteImport } from './routes/_family/stories/index'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiFilesSplatRouteImport } from './routes/api/files/$'
+import { Route as ApiPrintWebhookRouteImport } from './routes/api/print.webhook'
 import { Route as PrintProofsProofIdRouteImport } from './routes/print/proofs.$proofId'
 import { Route as ApiBooksBookIdPhotosRouteImport } from './routes/api/books.$bookId.photos'
 import { Route as ApiAuthoringStoriesStoryIdAssetsRouteImport } from './routes/api/authoring/stories.$storyId.assets'
@@ -130,6 +132,11 @@ const _devLogMeInEmailRoute = _devLogMeInEmailRouteImport.update({
   path: '/__dev/log-me-in/$email',
   getParentRoute: () => rootRouteImport,
 } as any)
+const _devPrintBookIdRoute = _devPrintBookIdRouteImport.update({
+  id: '/__dev/print/$bookId',
+  path: '/__dev/print/$bookId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FamilyBooksIndexRoute = FamilyBooksIndexRouteImport.update({
   id: '/books/',
   path: '/books/',
@@ -148,6 +155,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
 const ApiFilesSplatRoute = ApiFilesSplatRouteImport.update({
   id: '/api/files/$',
   path: '/api/files/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPrintWebhookRoute = ApiPrintWebhookRouteImport.update({
+  id: '/api/print/webhook',
+  path: '/api/print/webhook',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrintProofsProofIdRoute = PrintProofsProofIdRouteImport.update({
@@ -186,8 +198,10 @@ export interface FileRoutesByFullPath {
   '/__dev/': typeof _devIndexRoute
   '/author/': typeof AuthorIndexRoute
   '/__dev/log-me-in/$email': typeof _devLogMeInEmailRoute
+  '/__dev/print/$bookId': typeof _devPrintBookIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/files/$': typeof ApiFilesSplatRoute
+  '/api/print/webhook': typeof ApiPrintWebhookRoute
   '/print/proofs/$proofId': typeof PrintProofsProofIdRoute
   '/books/': typeof FamilyBooksIndexRoute
   '/stories/': typeof FamilyStoriesIndexRoute
@@ -213,8 +227,10 @@ export interface FileRoutesByTo {
   '/__dev': typeof _devIndexRoute
   '/author': typeof AuthorIndexRoute
   '/__dev/log-me-in/$email': typeof _devLogMeInEmailRoute
+  '/__dev/print/$bookId': typeof _devPrintBookIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/files/$': typeof ApiFilesSplatRoute
+  '/api/print/webhook': typeof ApiPrintWebhookRoute
   '/print/proofs/$proofId': typeof PrintProofsProofIdRoute
   '/books': typeof FamilyBooksIndexRoute
   '/stories': typeof FamilyStoriesIndexRoute
@@ -242,8 +258,10 @@ export interface FileRoutesById {
   '/__dev/': typeof _devIndexRoute
   '/author/': typeof AuthorIndexRoute
   '/__dev/log-me-in/$email': typeof _devLogMeInEmailRoute
+  '/__dev/print/$bookId': typeof _devPrintBookIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/files/$': typeof ApiFilesSplatRoute
+  '/api/print/webhook': typeof ApiPrintWebhookRoute
   '/print/proofs/$proofId': typeof PrintProofsProofIdRoute
   '/_family/books/': typeof FamilyBooksIndexRoute
   '/_family/stories/': typeof FamilyStoriesIndexRoute
@@ -271,8 +289,10 @@ export interface FileRouteTypes {
     | '/__dev/'
     | '/author/'
     | '/__dev/log-me-in/$email'
+    | '/__dev/print/$bookId'
     | '/api/auth/$'
     | '/api/files/$'
+    | '/api/print/webhook'
     | '/print/proofs/$proofId'
     | '/books/'
     | '/stories/'
@@ -298,8 +318,10 @@ export interface FileRouteTypes {
     | '/__dev'
     | '/author'
     | '/__dev/log-me-in/$email'
+    | '/__dev/print/$bookId'
     | '/api/auth/$'
     | '/api/files/$'
+    | '/api/print/webhook'
     | '/print/proofs/$proofId'
     | '/books'
     | '/stories'
@@ -326,8 +348,10 @@ export interface FileRouteTypes {
     | '/__dev/'
     | '/author/'
     | '/__dev/log-me-in/$email'
+    | '/__dev/print/$bookId'
     | '/api/auth/$'
     | '/api/files/$'
+    | '/api/print/webhook'
     | '/print/proofs/$proofId'
     | '/_family/books/'
     | '/_family/stories/'
@@ -352,8 +376,10 @@ export interface RootRouteChildren {
   _devIndexRoute: typeof _devIndexRoute
   AuthorIndexRoute: typeof AuthorIndexRoute
   _devLogMeInEmailRoute: typeof _devLogMeInEmailRoute
+  _devPrintBookIdRoute: typeof _devPrintBookIdRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiFilesSplatRoute: typeof ApiFilesSplatRoute
+  ApiPrintWebhookRoute: typeof ApiPrintWebhookRoute
   PrintProofsProofIdRoute: typeof PrintProofsProofIdRoute
   ApiBooksBookIdPhotosRoute: typeof ApiBooksBookIdPhotosRoute
   ApiAuthoringStoriesStoryIdAssetsRoute: typeof ApiAuthoringStoriesStoryIdAssetsRoute
@@ -494,6 +520,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof _devLogMeInEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/__dev/print/$bookId': {
+      id: '/__dev/print/$bookId'
+      path: '/__dev/print/$bookId'
+      fullPath: '/__dev/print/$bookId'
+      preLoaderRoute: typeof _devPrintBookIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_family/books/': {
       id: '/_family/books/'
       path: '/books'
@@ -520,6 +553,13 @@ declare module '@tanstack/react-router' {
       path: '/api/files/$'
       fullPath: '/api/files/$'
       preLoaderRoute: typeof ApiFilesSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/print/webhook': {
+      id: '/api/print/webhook'
+      path: '/api/print/webhook'
+      fullPath: '/api/print/webhook'
+      preLoaderRoute: typeof ApiPrintWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/print/proofs/$proofId': {
@@ -582,8 +622,10 @@ const rootRouteChildren: RootRouteChildren = {
   _devIndexRoute: _devIndexRoute,
   AuthorIndexRoute: AuthorIndexRoute,
   _devLogMeInEmailRoute: _devLogMeInEmailRoute,
+  _devPrintBookIdRoute: _devPrintBookIdRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiFilesSplatRoute: ApiFilesSplatRoute,
+  ApiPrintWebhookRoute: ApiPrintWebhookRoute,
   PrintProofsProofIdRoute: PrintProofsProofIdRoute,
   ApiBooksBookIdPhotosRoute: ApiBooksBookIdPhotosRoute,
   ApiAuthoringStoriesStoryIdAssetsRoute: ApiAuthoringStoriesStoryIdAssetsRoute,

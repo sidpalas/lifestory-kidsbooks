@@ -600,3 +600,41 @@ export const BookFlow = Schema.Struct({
   reviewNote: Schema.NullOr(Schema.String),
 });
 export type BookFlow = typeof BookFlow.Type;
+
+/** Where a print order is (D63; `print_order.status`). Reports only move it forward. */
+export const PrintStatus = Schema.Literals([
+  "preparing",
+  "held",
+  "submitted",
+  "in_production",
+  "shipped",
+  "delivered",
+  "rejected",
+  "canceled",
+  "failed",
+]);
+export type PrintStatus = typeof PrintStatus.Type;
+
+/** A book's printing as the operator sees it (D63): its order's payment status, and its print order once there is one. */
+export const PrintView = Schema.Struct({
+  /** `book_order.status`, owned by payment: printing starts only from `paid`. Null for a book never ordered. */
+  orderStatus: Schema.NullOr(Schema.String),
+  printOrder: Schema.NullOr(
+    Schema.Struct({
+      status: PrintStatus,
+      provider: Schema.String,
+      product: Schema.NullOr(Schema.String),
+      interiorPages: Schema.NullOr(Schema.Number),
+      shippingLevel: Schema.NullOr(Schema.String),
+      providerJobId: Schema.NullOr(Schema.String),
+      providerStatus: Schema.NullOr(Schema.String),
+      message: Schema.NullOr(Schema.String),
+      trackingUrls: Schema.Array(Schema.String),
+      cost: Schema.NullOr(Schema.Struct({ currency: Schema.String, total: Schema.String })),
+      /** It never reached the printer and is held, or the task sending it gave up: the operator may send it again. */
+      canResend: Schema.Boolean,
+      updatedAt: Schema.String,
+    }),
+  ),
+});
+export type PrintView = typeof PrintView.Type;

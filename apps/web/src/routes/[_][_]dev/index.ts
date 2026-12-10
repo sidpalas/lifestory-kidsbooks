@@ -30,6 +30,7 @@ export const Route = createFileRoute("/__dev/")({
 <li><code>GET /__dev</code>: this page.</li>
 <li><code>GET /__dev/log-me-in/&lt;email&gt;?returnTo=/path</code>: signs the browser in as that user, creating a non-admin user with a one-person family if the email is new.</li>
 <li><code>GET /__dev/mailbox</code>: <a href="/__dev/mailbox">emails the app sent</a> (invitations, set-password links) since the web server started.</li>
+<li><code>GET /__dev/print/&lt;bookId&gt;?status=shipped&amp;tracking=&lt;url&gt;</code>: reports a status for the book's fake print job, as the printer's webhook would.</li>
 <li><code>GET /__dev/log-me-out?returnTo=/path</code>: <a href="/__dev/log-me-out?returnTo=/__dev">signs the browser out</a>.</li>
 </ul>
 <h2>Sign in as</h2>

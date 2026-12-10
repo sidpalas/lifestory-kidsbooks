@@ -283,3 +283,19 @@ OPENAI_DATA_RETENTION=standard              # "zero" only once the OpenAI projec
 `OPENAI_DATA_RETENTION` doesn't block anything: it states what the OpenAI project keeps, and the policies,
 the consent statement and the landing page describe that retention (`retentionCopy` in `packages/core/src/contracts.ts`). Each generation's
 provider, token usage, and cost are on its `generation` row (`select provider, cost_usd from generation`).
+
+## Printing
+
+A paid, approved book goes to the printer through the `PrintProvider` service (`packages/core/src/printing.ts`, D63).
+`PRINT_PROVIDER=off` (the default) holds every order for the operator; `fake` accepts them and is what `.env.example`
+sets. For Lulu's sandbox (jobs never print and are never charged), set on the web app and the worker:
+
+```sh
+PRINT_PROVIDER=lulu
+LULU_ENV=sandbox                 # "production" charges the card on the Lulu account
+LULU_CLIENT_KEY=<key>            # developers.sandbox.lulu.com → API keys
+LULU_CLIENT_SECRET=<secret>
+LULU_CONTACT_EMAIL=<our address> # Lulu writes here about a job
+```
+
+Register `<app origin>/api/print/webhook` for `PRINT_JOB_STATUS_CHANGED` in Lulu's developer portal.

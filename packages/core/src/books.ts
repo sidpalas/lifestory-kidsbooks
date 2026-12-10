@@ -726,12 +726,17 @@ export const listBookProofs = Effect.fn("books.listProofs")(function* (userId: s
 
 /**
  * Deletes a book for a role that edits books: its cast, text edits, and proofs, approved or not (all cascaded), then
- * cancels the proofs' renders and deletes their PDFs. No print orders exist yet to keep an approved proof for (D32).
+ * cancels the proofs' renders and deletes their PDFs. A book sent to the printer is refused: its print order keeps
+ * the approved proof it printed (D32, D63).
  * A proof requested while the book is deleted goes with it too; the `storage.sweep` task deletes any PDF left behind,
  * and none is served without its proof.
  */
 export const deleteBook = Effect.fn("books.delete")(function* (userId: string, bookId: string) {
   yield* bookFor(userId, bookId, "edit");
+  const [printed] = yield* Database.query((db) =>
+    db.select({ id: schema.printOrder.id }).from(schema.printOrder).where(eq(schema.printOrder.bookId, bookId)),
+  );
+  if (printed) return yield* new InvalidInput({ message: "This book was sent to the printer, so it's kept." });
   const proofs = yield* Database.query((db) =>
     db.transaction(async (tx) => {
       const deleted = await tx

@@ -207,7 +207,10 @@ export const requestBookProofFn = createServerFn({ method: "POST" })
     ),
   );
 
-export const DeleteProofResult = ResultSchema(Done, Schema.Union([NotAuthenticated, NotFound, Forbidden]));
+export const DeleteProofResult = ResultSchema(
+  Done,
+  Schema.Union([NotAuthenticated, NotFound, Forbidden, InvalidInput]),
+);
 
 /** Deletes a proof, approved or not, with its PDF (D32). */
 export const deleteProofFn = createServerFn({ method: "POST" })

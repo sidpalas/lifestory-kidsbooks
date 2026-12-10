@@ -26,6 +26,15 @@ export class GenerationFailed extends Schema.TaggedError<GenerationFailed>()("Ge
   message: Schema.String,
 }) {}
 
+/**
+ * A print provider refused a request or couldn't be reached (D63); message is its explanation. `retryable` when
+ * asking again may work (a timeout, a 5xx, a 429), false when the request itself is wrong (a 4xx).
+ */
+export class PrintFailed extends Schema.TaggedError<PrintFailed>()("PrintFailed", {
+  message: Schema.String,
+  retryable: Schema.Boolean,
+}) {}
+
 /** The caller is signed in but their role doesn't allow this action. */
 export class Forbidden extends Schema.TaggedError<Forbidden>()("Forbidden", {
   message: Schema.String,

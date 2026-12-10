@@ -687,6 +687,45 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
 - **Reopen if:** a judge other than Sid disagrees in Stage 1 (other parents judging their own children, run on the app
   once this ships), OpenAI's policy answer, or profile pages that still fail with the composite sheet.
 
+### D63. Printing: Lulu's Print API, stapled premium colour, sent after approval and payment — Decided (Sid, 2026-12-10)
+
+- **Provider (checked 2026-12-10 from primary sources):** Lulu's Print API. It is free to use, has a separate sandbox
+  that never prints or charges, signs its status webhooks (`Lulu-HMAC-SHA256`), quotes cost and shipping before an
+  order, and takes our proof as it is, because D35 already made the proof to Lulu's interior spec. The others don't fit
+  books of 2 to 5 pages after the cover: Gelato photo books need 30–200 pages, Prodigi 24, Blurb 20. OnPress has an
+  API, but only after 2–4 weeks of paid onboarding, with fees until a volume threshold.
+- **Product (Lulu's spec sheet, 2026-12-10):** premium colour on 80# coated paper with a matte cover. Square and US
+  Letter books are stapled (saddle stitch: 4–48 interior pages, in fours), and US Letter Landscape is coil bound
+  (Lulu doesn't staple it). Hardcover needs at least 24 interior pages, so it waits for longer stories. A square book
+  with 4 interior pages costs US$5.23, plus Lulu's US$0.75 fee per order and US shipping (from Lulu's shipping-options
+  API: US$5.69 mail, US$13.74 ground, US$14.74 priority mail), about US$11.67 before tax.
+- **Files:** two files cut from the approved proof, byte for byte what the parent approved. The interior is proof
+  pages 2..n, plus blank pages up to what the binding needs. The cover is a spread: a blank back, and proof page 1 as
+  the front, clipped at the fold. Both are stored under `families/<id>/print/<printOrderId>/` and sent as presigned
+  URLs with their MD5s.
+- **When:** only once the book is `approved` and its `book_order` is `paid`, in `print.submit`, started both by
+  `book.release` after the approval and by payment once the order is paid (`startPrinting`). Whichever comes last
+  sends it. Payment owns `book_order` and refunds; printing owns `print_order` (one per book order) and never writes
+  `book_order`.
+- **Never twice:** the print order is unique per book order and claimed by one task. Its files go to keys derived
+  from its ID, and Lulu is searched by our `external_id` before a job is made. A webhook only moves an order forward,
+  and a stale report changes nothing. A proof or book a print order names can't be deleted (amends D32).
+- **State machine:** the status is a Postgres enum (`print_status`). `PRINT_TRANSITIONS` in `printing.ts` lists every
+  allowed move: `preparing` → `held` or any provider state, `held` → `preparing` (only the operator's resend), and
+  provider states only forward (a missed webhook can skip ahead). `delivered`, `rejected`, `canceled` and `failed`
+  are ends. Every status write checks it and is conditional on the status it read; a report of the order's current
+  status updates only the provider's details.
+- **Format and speed come from the order:** `book_order.format` (only `paperback` prints: `printIssues` refuses a
+  hardcover, which needs 24+ interior pages and a casewrap cover we don't make) and `book_order.shipping_speed`
+  (`standard` → MAIL, `faster` → GROUND_HD, US home ground: US$13.74 against US$5.69 by mail).
+- **When something goes wrong:** with `PRINT_PROVIDER=off` (the default), an incomplete address, or a request Lulu
+  refuses (4xx), the order is `held` with the reason, and the operator's review page offers "Send to the printer
+  again". Timeouts, 5xx and 429 retry.
+- **Other bindings later:** Sid wants other bindings offered once a story has enough pages for them (Lulu: hardcover
+  casewrap from 24 interior pages, perfect bound from 32). `PRINT_PRODUCTS` and `printIssues` are where they go.
+- **Reopen if:** stories reach 24 interior pages (hardcover), printing quality from a real Lulu proof copy disappoints,
+  or volume makes OnPress's pricing worth its onboarding.
+
 ### D26. Characters are illustrator-approved variants composed from parts; no AI when a book is made — Decided (Sid, 2026-11-18)
 
 - **Superseded by D56 (Sid, 2026-11-24):** parents upload one photo per character and a model draws them into the book through a per-book character sheet.

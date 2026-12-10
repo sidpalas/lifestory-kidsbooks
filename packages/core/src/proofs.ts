@@ -177,8 +177,8 @@ export const approveProof = Effect.fn("proofs.approve")(function* (userId: strin
 
 /**
  * A parent deletes a proof, rendering, failed, ready, or approved (D32): its row with its approval, its render task if
- * it hasn't finished, and its PDF. Needs a role that edits books. No print order references a proof yet; once one
- * does, an ordered proof must be refused here. If the render was mid-step, the PDF it writes has no row, and
+ * it hasn't finished, and its PDF. Needs a role that edits books. A proof a print order names is refused: it records
+ * what was printed (D63). If the render was mid-step, the PDF it writes has no row, and
  * `storage.sweep` deletes it.
  */
 export const deleteProof = Effect.fn("proofs.delete")(function* (userId: string, proofId: string) {
@@ -187,6 +187,10 @@ export const deleteProof = Effect.fn("proofs.delete")(function* (userId: string,
   );
   if (!row) return yield* new NotFound({ entity: "proof", id: proofId });
   yield* requireFamilyAccess(userId, row.familyId, "edit");
+  const [printed] = yield* Database.query((db) =>
+    db.select({ id: schema.printOrder.id }).from(schema.printOrder).where(eq(schema.printOrder.proofId, proofId)),
+  );
+  if (printed) return yield* new InvalidInput({ message: "This proof was sent to the printer, so it's kept." });
   const [deleted] = yield* Database.query((db) =>
     db.delete(schema.proof).where(eq(schema.proof.id, proofId)).returning({ taskId: schema.proof.taskId }),
   );

@@ -1,0 +1,44 @@
+// A book's printing for the operator (D63): what the print order is doing, and sending a held one again. The domain
+// logic and the operator check are in @lifestory/core (tasks/print-order.ts).
+import { Auth, printView, resendPrint } from "@lifestory/core";
+import {
+  Forbidden,
+  InvalidInput,
+  JobError,
+  NotAuthenticated,
+  PrintView,
+  ResultSchema,
+} from "@lifestory/core/contracts";
+import { createServerFn } from "@tanstack/react-start";
+import { getRequest } from "@tanstack/react-start/server";
+import { Effect, Schema } from "effect";
+
+import { runEffect } from "./runtime.ts";
+
+const currentUser = Auth.use((auth) => auth.requireUser(getRequest().headers));
+const BookId = Schema.Struct({ bookId: Schema.String });
+
+export const PrintViewResult = ResultSchema(PrintView, Schema.Union([NotAuthenticated, Forbidden]));
+
+export const printViewFn = createServerFn({ method: "GET" })
+  .validator(Schema.toStandardSchemaV1(BookId))
+  .handler(({ data }) =>
+    runEffect(PrintViewResult, currentUser.pipe(Effect.flatMap((user) => printView(user, data.bookId)))),
+  );
+
+export const ResendPrintResult = ResultSchema(
+  Schema.Struct({ ok: Schema.Boolean }),
+  Schema.Union([NotAuthenticated, Forbidden, InvalidInput, JobError]),
+);
+
+export const resendPrintFn = createServerFn({ method: "POST" })
+  .validator(Schema.toStandardSchemaV1(BookId))
+  .handler(({ data }) =>
+    runEffect(
+      ResendPrintResult,
+      currentUser.pipe(
+        Effect.flatMap((user) => resendPrint(user, data.bookId)),
+        Effect.as({ ok: true }),
+      ),
+    ),
+  );

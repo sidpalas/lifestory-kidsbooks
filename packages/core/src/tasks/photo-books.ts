@@ -34,6 +34,7 @@ import { defineTask, Jobs, step } from "../jobs.ts";
 import { judgePhoto, moderationRefusals, PhotoCheck } from "../photo-check.ts";
 import { photoPrompts } from "../photo-prompts.ts";
 import { ObjectStorage } from "../storage.ts";
+import { startPrinting } from "./print-order.ts";
 import { spawnScreenCopies } from "./screen-copies.ts";
 
 /** Everything a book owns in storage (D31): photos, likeness (sheets), and pages. Deleted with the book. */
@@ -740,8 +741,9 @@ export const makeBook = defineTask({
 });
 
 /**
- * After the operator's decision (D57): deletes any photos kept for review. When print ordering arrives, sending the
- * file to the printer becomes the step before this one.
+ * After the operator's decision (D57): deletes any photos kept for review, and for an approved book hands its order to
+ * `print.submit` (D63), which prints it only once the order is paid. Printing runs as its own task, so waiting on the
+ * printer never holds up deleting the photos.
  */
 export const releaseBook = defineTask({
   name: "book.release",
@@ -749,10 +751,17 @@ export const releaseBook = defineTask({
   run: ({ bookId }, ctx) =>
     Effect.gen(function* () {
       const [row] = yield* Database.query((db) =>
-        db.select({ familyId: schema.book.familyId }).from(schema.book).where(eq(schema.book.id, bookId)),
+        db
+          .select({ familyId: schema.book.familyId, status: schema.book.status, orderId: schema.bookOrder.id })
+          .from(schema.book)
+          .leftJoin(schema.bookOrder, eq(schema.bookOrder.bookId, schema.book.id))
+          .where(eq(schema.book.id, bookId)),
       );
       if (!row) return { photos: 0 };
       const photos = yield* step(ctx, "photos", deleteBookPhotos(row.familyId, bookId).pipe(Effect.orDie));
+      const { orderId } = row;
+      if (row.status === "approved" && orderId)
+        yield* step(ctx, "print", startPrinting(orderId, "approved").pipe(Effect.orDie));
       return { photos };
     }),
 });

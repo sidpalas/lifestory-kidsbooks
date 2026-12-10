@@ -6,6 +6,7 @@
 // decision sit in a column beside the pages, the decision kept in view while scrolling.
 import {
   type BookStatus,
+  type PrintView,
   pageChangeChips,
   Forbidden,
   NotAuthenticated,
@@ -20,12 +21,17 @@ import { BookPage, ScaledPage, StoryFonts } from "~/components/book/BookPage";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 import { decideBookFn, FlowStepResult, ReviewBookResult, reviewBookFn } from "~/server/photo-books";
+import { PrintViewResult, printViewFn, ResendPrintResult, resendPrintFn } from "~/server/printing";
 
 export const Route = createFileRoute("/review/$bookId")({
   ssr: false,
   loader: async ({ params }) => {
     try {
-      return unwrapResult(ReviewBookResult)(await reviewBookFn({ data: { bookId: params.bookId } }));
+      const [review, print] = await Promise.all([
+        reviewBookFn({ data: { bookId: params.bookId } }),
+        printViewFn({ data: { bookId: params.bookId } }),
+      ]);
+      return { ...unwrapResult(ReviewBookResult)(review), print: unwrapResult(PrintViewResult)(print) };
     } catch (error) {
       if (error instanceof NotAuthenticated) throw redirect({ to: "/sign-in" });
       if (error instanceof Forbidden || error instanceof NotFound) throw notFound();
@@ -318,6 +324,8 @@ function Review() {
         </div>
 
         <Decision
+          print={review.print}
+          bookId={bookId}
           status={flow.status}
           reviewNote={flow.reviewNote}
           note={note}
@@ -333,6 +341,8 @@ function Review() {
 }
 
 function Decision({
+  print,
+  bookId,
   status,
   reviewNote,
   note,
@@ -342,6 +352,8 @@ function Decision({
   error,
   decide,
 }: {
+  print: PrintView;
+  bookId: string;
   status: BookStatus;
   reviewNote: string | null;
   note: string;
@@ -360,7 +372,12 @@ function Decision({
     </section>
   );
   if (status === "approved")
-    return section(<h2 className="text-base font-semibold text-emerald-700">✓ Approved for print</h2>);
+    return section(
+      <>
+        <h2 className="text-base font-semibold text-emerald-700">✓ Approved for print</h2>
+        <Printing print={print} bookId={bookId} />
+      </>,
+    );
   if (status === "refused")
     return section(
       <>
@@ -402,5 +419,104 @@ function Decision({
       </Button>
       <Alert text={error} />
     </>,
+  );
+}
+
+const printStatusText: Record<NonNullable<PrintView["printOrder"]>["status"], string> = {
+  preparing: "Being sent to the printer",
+  held: "Held: not sent to the printer",
+  submitted: "With the printer, before production",
+  in_production: "Being printed",
+  shipped: "Shipped",
+  delivered: "Delivered",
+  rejected: "Rejected by the printer",
+  canceled: "Cancelled at the printer",
+  failed: "Failed at the printer",
+};
+
+/** Where the approved book is with the printer (D63), and a way to send a held order again. */
+function Printing({ print, bookId }: { print: PrintView; bookId: string }) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const order = print.printOrder;
+  const resend = async () => {
+    setPending(true);
+    setError(null);
+    try {
+      unwrapResult(ResendPrintResult)(await resendPrintFn({ data: { bookId } }));
+      await router.invalidate();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setPending(false);
+    }
+  };
+  if (!order)
+    return (
+      <div className="flex flex-col gap-1" data-testid="review-print">
+        <p className="font-medium">Printing</p>
+        <p className="text-muted-foreground">
+          {print.orderStatus === "paid"
+            ? "Paid: it goes to the printer in a moment."
+            : `Not sent to the printer: the order isn't paid${print.orderStatus ? ` (${print.orderStatus})` : ""}.`}
+        </p>
+      </div>
+    );
+  return (
+    <div className="flex flex-col gap-1" data-testid="review-print">
+      <p className="font-medium">Printing</p>
+      <p
+        className={cn(
+          ["held", "rejected", "canceled", "failed"].includes(order.status) ? "text-amber-700" : "text-foreground",
+        )}
+        data-testid="review-print-status"
+      >
+        {printStatusText[order.status]}
+      </p>
+      {order.message && <p className="text-muted-foreground">{order.message}</p>}
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+        <dt>Printer</dt>
+        <dd className="break-words">
+          {order.provider}
+          {order.providerJobId && ` · job ${order.providerJobId}`}
+          {order.providerStatus && ` · ${order.providerStatus}`}
+        </dd>
+        {order.product && (
+          <>
+            <dt>Product</dt>
+            <dd className="break-words">
+              {order.product}
+              {order.interiorPages !== null && ` · ${order.interiorPages} interior pages`}
+            </dd>
+          </>
+        )}
+        {order.shippingLevel && (
+          <>
+            <dt>Shipping</dt>
+            <dd>{order.shippingLevel}</dd>
+          </>
+        )}
+        {order.cost && (
+          <>
+            <dt>Our cost</dt>
+            <dd>
+              {order.cost.total} {order.cost.currency}
+            </dd>
+          </>
+        )}
+      </dl>
+      {order.trackingUrls.map((url) => (
+        <a key={url} href={url} target="_blank" rel="noreferrer" className="w-fit break-all underline">
+          Track the parcel
+        </a>
+      ))}
+      {order.canResend && (
+        <Button variant="outline" className="w-fit" disabled={pending} onClick={() => void resend()}>
+          Send to the printer again
+        </Button>
+      )}
+      <Alert text={error} />
+    </div>
   );
 }

@@ -8,6 +8,8 @@ import { FakeImageProvider } from "./image-provider.ts";
 import { Jobs } from "./jobs.ts";
 import { Mailer } from "./mailer.ts";
 import { FakePhotoCheck, OpenAIPhotoCheck } from "./photo-check.ts";
+import { FakePrintProvider, NoPrintProvider } from "./printing.ts";
+import { LuluPrintProvider } from "./providers/lulu.ts";
 import { OpenAIImageProvider } from "./providers/openai.ts";
 import { ObjectStorage } from "./storage.ts";
 
@@ -28,11 +30,25 @@ const PhotoCheckLayer = Layer.unwrap(
 );
 
 /**
+ * PRINT_PROVIDER picks the printer (D63): `off` (the default, so a deployment prints nothing until it's configured;
+ * paid, approved books wait as held), `fake` (development, tests, CI; .env.example sets it), or `lulu` (its sandbox
+ * unless LULU_ENV=production).
+ */
+const PrintProviderLayer = Layer.unwrap(
+  Effect.map(
+    Config.Literals(["off", "fake", "lulu"], "PRINT_PROVIDER").pipe(Config.withDefault("off" as const)),
+    (provider) => ({ off: NoPrintProvider, fake: FakePrintProvider, lulu: LuluPrintProvider })[provider],
+  ),
+);
+
+/**
  * Every server-side service, wired once. The web server and the worker each
  * build one ManagedRuntime from this layer and run all their Effects through it.
  */
 export const ServerLayer = ImageProviderLayer.pipe(
-  Layer.provideMerge(Layer.mergeAll(Auth.layer, Jobs.layer, ObjectStorage.layer, Generations.layer, PhotoCheckLayer)),
+  Layer.provideMerge(
+    Layer.mergeAll(Auth.layer, Jobs.layer, ObjectStorage.layer, Generations.layer, PhotoCheckLayer, PrintProviderLayer),
+  ),
   Layer.provideMerge(Mailer.layer),
   Layer.provideMerge(Database.layer),
   Layer.provideMerge(AppConfig.layer),
