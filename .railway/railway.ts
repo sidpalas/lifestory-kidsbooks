@@ -32,7 +32,7 @@ export default defineRailway(() => {
   // Both services run it, since either may start first; migrate.ts holds a lock, so concurrent runs are safe.
   const preDeploy = "node packages/db/src/migrate.ts";
 
-  const web = service("web", {
+  const web = service("web (tanstack router)", {
     source,
     build: { builder: "DOCKERFILE", dockerfilePath: "apps/web/Dockerfile" },
     preDeploy,
@@ -52,10 +52,19 @@ export default defineRailway(() => {
       EMAIL_FROM: "Lifestory <hello@mail.devopsdirective.com>",
       // Set once with `railway variables --service web --set RESEND_API_KEY=... --skip-deploys`; never in this file.
       RESEND_API_KEY: preserve(),
+      // Approved, paid books go to Lulu's Print API (D63). Sandbox keys for now (Sid, 2026-12-10): sandbox jobs never
+      // print and are never charged. Set once with `railway variables --service web --set LULU_CLIENT_KEY=...
+      // --skip-deploys` (and LULU_CLIENT_SECRET, LULU_CONTACT_EMAIL); never in this file. The webhook registered with
+      // Lulu is https://lifestory.devopsdirective.com/api/print/webhook.
+      PRINT_PROVIDER: "lulu",
+      LULU_ENV: "sandbox",
+      LULU_CLIENT_KEY: preserve(),
+      LULU_CLIENT_SECRET: preserve(),
+      LULU_CONTACT_EMAIL: preserve(),
     },
   });
 
-  const worker = service("worker", {
+  const worker = service("worker (absurd)", {
     source,
     build: { builder: "DOCKERFILE", dockerfilePath: "apps/worker/Dockerfile" },
     preDeploy,
@@ -63,8 +72,15 @@ export default defineRailway(() => {
       ...appEnv,
       BETTER_AUTH_SECRET: web.env.BETTER_AUTH_SECRET,
       OPENAI_API_KEY: web.env.OPENAI_API_KEY,
-      // Headless Chromium on the worker opens the web app's print page for PDF proofs (D27), over the private network.
-      PRINT_APP_URL: "http://${{web.RAILWAY_PRIVATE_DOMAIN}}:${{web.PORT}}",
+      PRINT_PROVIDER: web.env.PRINT_PROVIDER,
+      LULU_ENV: web.env.LULU_ENV,
+      LULU_CLIENT_KEY: web.env.LULU_CLIENT_KEY,
+      LULU_CLIENT_SECRET: web.env.LULU_CLIENT_SECRET,
+      LULU_CONTACT_EMAIL: web.env.LULU_CONTACT_EMAIL,
+      // Headless Chromium on the worker opens the web app's print page for PDF proofs (D27), over the private network:
+      // http://web.railway.internal:8080. Kept as set on Railway: a reference in a string would have to name the web
+      // service, which was renamed in the dashboard ("web (tanstack router)"), and the SDK can't join two references.
+      PRINT_APP_URL: preserve(),
     },
   });
 
