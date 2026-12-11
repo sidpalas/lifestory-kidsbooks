@@ -397,21 +397,43 @@ export const decodeStoryDraft = (input: unknown) => Effect.suspend(() => Schema.
 export const decodeStoryVersion = (input: unknown, publishedAt: Date | null) =>
   publishedAt ? decodeStoryManifest(input) : decodeStoryDraft(input);
 
-/** Every asset the manifest references, each once: what an upload or import must provide. */
-export const manifestAssets = (manifest: StoryDraft): ReadonlyArray<string> => [
-  ...new Set([
-    ...manifest.fonts.map((font) => font.asset),
-    ...(manifest.photo ? [manifest.photo.styleReference] : []),
-    ...manifest.characterSlots.flatMap((slot) => (slot.stockSheet ? [slot.stockSheet] : [])),
-    ...manifest.pages.flatMap((page) =>
-      page.illustration.layers.flatMap((layer) =>
+/**
+ * The manifest with every asset path it references passed through `rename`: the one place that knows which fields
+ * hold files, so listing them (manifestAssets) and moving them (a story directory's import, D65) can't disagree.
+ */
+export const withAssetPaths = (manifest: StoryDraft, rename: (asset: string) => string): StoryDraft => ({
+  ...manifest,
+  fonts: manifest.fonts.map((font) => ({ ...font, asset: rename(font.asset) })),
+  ...(manifest.photo ? { photo: { ...manifest.photo, styleReference: rename(manifest.photo.styleReference) } } : {}),
+  characterSlots: manifest.characterSlots.map((slot) =>
+    slot.stockSheet ? { ...slot, stockSheet: rename(slot.stockSheet) } : slot,
+  ),
+  pages: manifest.pages.map((page) => ({
+    ...page,
+    illustration: {
+      ...page.illustration,
+      layers: page.illustration.layers.map((layer) =>
         layer.kind === "art"
-          ? [layer.asset]
-          : [...(layer.reference ? [layer.reference] : []), ...(layer.stock ? [layer.stock] : [])],
+          ? { ...layer, asset: rename(layer.asset) }
+          : {
+              ...layer,
+              ...(layer.reference ? { reference: rename(layer.reference) } : {}),
+              ...(layer.stock ? { stock: rename(layer.stock) } : {}),
+            },
       ),
-    ),
-  ]),
-];
+    },
+  })),
+});
+
+/** Every asset the manifest references, each once: what an upload or import must provide. */
+export const manifestAssets = (manifest: StoryDraft): ReadonlyArray<string> => {
+  const assets = new Set<string>();
+  withAssetPaths(manifest, (asset) => {
+    assets.add(asset);
+    return asset;
+  });
+  return [...assets];
+};
 
 /** The object storage key of a story version's asset. */
 export const storyAssetKey = (storyId: string, version: number, asset: string) =>

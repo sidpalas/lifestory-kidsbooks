@@ -66,12 +66,14 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   locally. A story directory is `story.json` (ID, slug, title, summary, version number, publish date), `manifest.json`,
   and the assets the manifest names; the web image ships `fixtures/stories`. The command records the story as
   published and owned by the existing account with that email, then imports the manifest through
-  `importStoryVersion`: the same validation, publish checks (every part approved, the vocabulary covered, D26), static
-  fonts (D27), and object keys under `stories/<storyId>/v<n>/` (D31) as the development seed, which now imports the
-  sample story through the same function. Running it again changes nothing. It stops without changing anything when
-  the author has no account, the story belongs to another author, the slug belongs to another story, or a stored
-  version has a different manifest or different asset files (a changed story needs a new version number in
-  `story.json`). Files are compared before anything is written, so published art never changes under a version that
+  `importStoryVersion`, with object keys under `stories/<storyId>/v<n>/` (D31), as the development seed does for the
+  sample story. It checks the version with `storyVersionIssues`, the one rule set Studio's Check and Publish use
+  (D37): the format's checks, every file present, static fonts (D27), verbs that agree, and Lulu's trim (D35). It
+  lists every issue in the same lines Studio shows and writes no file or version until there are none (Sid,
+  2026-12-11; it used to stop at the first kind of check that failed). Running it again changes nothing. It stops
+  without changing anything when the author has no account, the story belongs to another author, the slug belongs to
+  another story, or a stored version has a different manifest or different asset files (a changed story needs a new
+  version number in `story.json`). Files are compared before anything is written, so published art never changes under a version that
   books, proofs, and the recolour cache were made from.
 - **Why:** of the two options in plan.md, this needs no new endpoint on an app holding children's data, and it
   publishes exactly what the seed and the e2e tests use. Shipping 0.9 MB of fixtures in the web image costs little.
@@ -1593,10 +1595,9 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   editor's parts grid generates any empty cell that has a base, or every one at once, inside a head zone the author
   sets, shows the result on the lightest and darkest skin with its cost, and approves, rejects, or tries another seed.
   Generating needs the draft saved (the task reads the stored figure) and one figure of the role on the page (D36).
-- **Publishing** runs what the seed's import runs (format checks, every part approved, `vocabularyGaps`, static fonts,
-  Lulu's trim)
-  plus "every referenced file is stored", publishes the story if it wasn't, and deletes the version's files nothing
-  references, except the recolour cache and generated parts' files (their review record). "Start version n+1" copies
+- **Publishing** runs the same checks as importing a story directory (`storyVersionIssues` in `stories.ts`: the
+  format's checks, every referenced file stored, static fonts, verbs that agree, Lulu's trim), lists every issue,
+  publishes the story if it wasn't, and deletes the version's files nothing references. "Start version n+1" copies
   the newest version's files into a new draft.
 - **The editor** (`/author/<storyId>`, no server rendering) shows the selected page with BookPage, the component the
   book editor and the PDF use, with each role played by its example, or by a family member of an age the role accepts

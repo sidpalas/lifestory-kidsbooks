@@ -4,8 +4,9 @@
 // fixtures/stories, like operator-create.ts:
 //   node packages/core/src/story-import.ts --author you@example.com fixtures/stories/moon-picnic
 // Locally, `mise run story:import -- --author ... <dir>` wraps the same command and loads .env.
-// Idempotent: running it again changes nothing. A story that exists with another author, or a
-// version that exists with a different manifest, stops it without changing anything.
+// Idempotent: running it again changes nothing. It runs Studio's publish checks (storyVersionIssues) and lists every
+// issue they find. A story that exists with another author, or a version that exists with a different manifest, also
+// stops it without changing the version.
 import { readFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -15,6 +16,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
 import { Database } from "./database.ts";
+import { StoryNotPublishable } from "./errors.ts";
 import { makeServerRuntime } from "./runtime.ts";
 import { importStoryVersion } from "./stories.ts";
 import { spawnStoryScreenCopies } from "./tasks/screen-copies.ts";
@@ -76,10 +78,15 @@ export const importStoryDirectory = Effect.fn("stories.importDirectory")(functio
   if (!stored) return yield* Effect.die(new Error(`another story already has the slug "${story.slug}"`));
   if (stored.authorId !== authorId)
     return yield* Effect.die(new Error(`story ${story.id} already exists with another author`));
-  const readAsset = async (asset: string) => ({
-    body: await readFile(resolve(dir, asset)),
-    contentType: contentTypes[extname(asset)] ?? "application/octet-stream",
-  });
+  // A file the manifest names but the directory lacks is one of the issues the import lists.
+  const readAsset = (asset: string) =>
+    readFile(resolve(dir, asset)).then(
+      (body) => ({ body, contentType: contentTypes[extname(asset)] ?? "application/octet-stream" }),
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return undefined;
+        throw error;
+      },
+    );
   const storyVersionId = `${story.id}_v${story.version}`;
   yield* importStoryVersion({
     id: storyVersionId,
@@ -120,7 +127,11 @@ if (import.meta.main) {
       );
     }
   } catch (error) {
-    console.error(error instanceof Error ? error.message : error);
+    if (error instanceof StoryNotPublishable)
+      console.error(
+        `The version was not imported; fix these first:\n${error.issues.map((issue) => `- ${issue}`).join("\n")}`,
+      );
+    else console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;
   } finally {
     await runtime.dispose();
