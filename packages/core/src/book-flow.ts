@@ -7,7 +7,7 @@ import { Effect, Schema } from "effect";
 
 import { Auth, type SessionUser } from "./auth.ts";
 import { composePage, pageText, resolveText } from "./book-format/index.ts";
-import { bookFlow, bookProofContent, loadBook, syncBookPeople } from "./books.ts";
+import { bookFlow, bookProofContent, loadBook, refreshBookProof, syncBookPeople } from "./books.ts";
 import { AppConfig } from "./config.ts";
 import {
   type BookFormat,
@@ -512,6 +512,7 @@ export const choosePageVersion = Effect.fn("bookFlow.chooseVersion")(function* (
       .set({ chosenVersion: input.version })
       .where(and(eq(schema.bookPage.bookId, book.id), eq(schema.bookPage.pageId, input.pageId))),
   );
+  yield* refreshBookProof(book.id, { requestedBy: userId });
 });
 
 /**
@@ -530,7 +531,9 @@ export const sendForReview = Effect.fn("bookFlow.sendForReview")(function* (
       .from(schema.proof)
       .where(and(eq(schema.proof.id, input.proofId), eq(schema.proof.bookId, book.id))),
   );
-  if (!proof) return yield* new NotFound({ entity: "proof", id: input.proofId });
+  // A proof the book's next change replaced is gone (`refreshBookProof`).
+  const changed = "The book changed after this proof was made. Check the new proof, then approve it.";
+  if (!proof) return yield* new InvalidInput({ message: changed });
   if (proof.status !== "ready")
     return yield* new InvalidInput({ message: "The proof is still being made. Check it once it's ready." });
   const flow = yield* bookFlow(book);
@@ -538,23 +541,31 @@ export const sendForReview = Effect.fn("bookFlow.sendForReview")(function* (
     return yield* new InvalidInput({ message: "Wait for every page to be drawn first." });
   const content = yield* Schema.decodeUnknownEffect(ProofContent)(proof.content).pipe(Effect.orDie);
   if (!sameProofContent(content, yield* bookProofContent(book, flow)))
-    return yield* new InvalidInput({
-      message: "The book changed after this proof was made. Make a new proof and check it.",
-    });
-  yield* Database.query((db) =>
+    return yield* new InvalidInput({ message: changed });
+  const sent = yield* Database.query((db) =>
     db.transaction(async (tx) => {
+      // The same lock as `refreshProof`: a change saved meanwhile either replaced this proof first, and it's gone, or
+      // waits until the book is in review.
+      await tx.execute(sql`select 1 from book where id = ${book.id} for update`);
+      const [draft] = await tx
+        .select({ id: schema.proof.id })
+        .from(schema.proof)
+        .where(and(eq(schema.proof.id, input.proofId), isNull(schema.proof.approvedAt)));
+      if (!draft) return false;
       const [moved] = await tx
         .update(schema.book)
         .set({ status: "in_review" })
         .where(and(eq(schema.book.id, book.id), eq(schema.book.status, "changes")))
         .returning({ id: schema.book.id });
-      if (!moved) return;
+      if (!moved) return false;
       await tx
         .update(schema.proof)
         .set({ approvedAt: new Date(), approvedBy: userId })
-        .where(and(eq(schema.proof.id, input.proofId), isNull(schema.proof.approvedAt)));
+        .where(eq(schema.proof.id, input.proofId));
+      return true;
     }),
   );
+  if (!sent) return yield* new InvalidInput({ message: changed });
 });
 
 // ---- The operator's review (D57) ---------------------------------------------------

@@ -191,9 +191,8 @@ test("a parent says who plays each role, makes a book, edits a page's text, and 
   await evidence(page, "book-editor-320");
   await page.setViewportSize({ width: 1280, height: 720 });
 
-  // A PDF proof of this book: its cast and text as they are now, rendered by the worker (D27).
+  // The book's PDF proof: its cast and text as they are now, rendered by the worker by itself (D27).
   const proofs = page.getByRole("region", { name: "PDF proofs" });
-  await proofs.getByRole("button", { name: "Make a PDF proof" }).click();
   const proof = proofs.getByTestId("proof").first();
   await expect(proof).toContainText(`${child} & ${grownup}`);
   await expect(proof).toHaveAttribute("data-status", "ready", { timeout: 60_000 });

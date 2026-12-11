@@ -3,7 +3,6 @@ import {
   Auth,
   createBook,
   deleteBook,
-  deleteProof,
   getBook,
   listBooks,
   listBookProofs,
@@ -28,7 +27,6 @@ import {
   Forbidden,
   InvalidInput,
   NotAuthenticated,
-  JobError,
   NotFound,
   ProofSummary,
   ResultSchema,
@@ -194,34 +192,16 @@ export const listBookProofsFn = createServerFn({ method: "GET" })
 
 export const RequestBookProofResult = ResultSchema(
   Schema.Struct({ id: Schema.String }),
-  Schema.Union([NotAuthenticated, NotFound, Forbidden, InvalidInput, JobError]),
+  Schema.Union([NotAuthenticated, NotFound, Forbidden, InvalidInput]),
 );
 
-/** Starts a PDF proof of the book with its cast and text as they are now (D27). */
+/** Renders the book's proof again after its render failed; proofs are otherwise made by themselves. */
 export const requestBookProofFn = createServerFn({ method: "POST" })
   .validator(Schema.toStandardSchemaV1(Schema.Struct({ bookId: Schema.String })))
   .handler(({ data }) =>
     runEffect(
       RequestBookProofResult,
       currentUser.pipe(Effect.flatMap((user) => requestBookProof(user.id, data.bookId))),
-    ),
-  );
-
-export const DeleteProofResult = ResultSchema(
-  Done,
-  Schema.Union([NotAuthenticated, NotFound, Forbidden, InvalidInput]),
-);
-
-/** Deletes a proof, approved or not, with its PDF (D32). */
-export const deleteProofFn = createServerFn({ method: "POST" })
-  .validator(Schema.toStandardSchemaV1(Schema.Struct({ proofId: Schema.String })))
-  .handler(({ data }) =>
-    runEffect(
-      DeleteProofResult,
-      currentUser.pipe(
-        Effect.flatMap((user) => deleteProof(user.id, data.proofId)),
-        done,
-      ),
     ),
   );
 

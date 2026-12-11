@@ -487,6 +487,13 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
 
 - **Amended by D62 (Sid, 2026-11-30):** a page change takes feedback chips as well as words, and draws two new
   versions; the parent keeps the original or either.
+- **The proof makes itself (Sid, 2026-12-11):** the parent no longer presses "Make a PDF proof". Once every page is
+  drawn, and after each change to what a proof shows (a text edit, a cast change, a chosen drawing, a redrawn page
+  settling), `refreshBookProof` renders a proof of the book as it is and deletes the unapproved draft it replaces, so
+  the book has one proof to download and one "Approve and send for review". The parent no longer deletes proofs (the
+  replaced ones go by themselves) and retries only a failed render ("Try again"). Approval and sending for review lock
+  the book's row like the refresh, so a proof a change replaced can't be approved. D32's 30-day expiry skips a book
+  still in `changes`. Approved proofs are never replaced or deleted by it.
 
 - **Book status:** `draft` → `ordered` → `making` → `changes` → `in_review` → `approved`, or `refused` with a note.
   Drafts are hidden from Our books and from D47's list, and the sweep deletes a draft older than 24 h whole.
@@ -914,6 +921,8 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   cut-out (~630 MB peak for the process at 1024×1536).
 
 ### D27. PDF proofs: printed by the worker from a token-gated print page, recorded with what they show — Made (2026-11-19)
+
+- **Changed by D57 (Sid, 2026-12-11):** a book's proofs are made by themselves when its pages settle, not requested.
 
 - **How:** a `proof` row belongs to a family and pins a story version plus its **content**: the cast (name,
   pronouns, look per slot) and the text edits, copied when the proof is requested, so later look or text changes never
@@ -1453,6 +1462,10 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   keys), a new kind of object can't live under one owner's prefix, or listing `families/` gets slow.
 
 ### D32. A parent approves a book's proof once, with who and when; unapproved proofs expire after 30 days — Made (2026-11-19)
+
+- **Changed by D57 (Sid, 2026-12-11):** the proof makes itself and replaces its unapproved draft on each change, so
+  parents no longer delete proofs (the Delete button and `deleteProof` are gone), and the expiry skips a book still
+  waiting for page changes.
 
 - **Changed by D56–D57 (Sid, 2026-11-24):** approving a proof is how the parent sends the book for review; the operator's approval (D57) makes it the print file.
 - **Approval:** `proof.approved_at` and `proof.approved_by` (migration 0008, two nullable columns). The book page's

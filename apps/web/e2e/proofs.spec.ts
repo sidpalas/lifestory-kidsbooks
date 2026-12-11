@@ -13,7 +13,7 @@ const pdfFacts = (pdf: Buffer) => {
   };
 };
 
-test("a parent makes a print-ready PDF proof of a book, and only the family downloads it", async ({
+test("a drawn book's print-ready PDF proof makes itself, and only the family downloads it", async ({
   page,
   browser,
   request,
@@ -51,8 +51,6 @@ test("a parent makes a print-ready PDF proof of a book, and only the family down
 
   await page.goto(`/__dev/log-me-in/parent@lifestory.dev?returnTo=/books/${bookId}`);
   const proofs = page.getByRole("region", { name: "PDF proofs" }).getByTestId("proof");
-  await expect(proofs).toHaveCount(0);
-  await page.getByRole("button", { name: "Make a PDF proof" }).click();
   await expect(proofs).toHaveCount(1);
   // The worker renders it with headless Chromium; the list polls until it's ready.
   await expect(proofs.first()).toHaveAttribute("data-status", "ready", { timeout: 60_000 });
@@ -81,11 +79,11 @@ test("a parent makes a print-ready PDF proof of a book, and only the family down
   expect(printReady.images).toHaveLength(3);
   expect(printReady.images.every((image) => image.ppi === 300)).toBe(true);
 
-  // The grandparent is a viewer in the same family: they can download proofs but not make them.
+  // The grandparent is a viewer in the same family: they can download proofs but not approve them.
   const viewer = await browser.newPage();
   await viewer.goto(`/__dev/log-me-in/grandparent@lifestory.dev?returnTo=/books/${bookId}`);
   await expect(viewer.getByTestId("proof").first()).toHaveAttribute("data-status", "ready");
-  await expect(viewer.getByRole("button", { name: "Make a PDF proof" })).toHaveCount(0);
+  await expect(viewer.getByRole("button", { name: /^Approve/ })).toHaveCount(0);
   expect((await viewer.request.get(href!)).status()).toBe(200);
   await viewer.close();
 
@@ -104,141 +102,65 @@ test("the print page needs the worker's print token, not a session", async ({ pa
   }
 });
 
-test("a parent deletes proofs, rendering, failed, ready, or approved after a stronger warning; viewers and outsiders can't", async ({
-  page,
-  browser,
-}) => {
-  test.setTimeout(180_000);
+test("a book's proof follows its changes: one draft of the book as it is, replaced when it changes", async () => {
+  test.setTimeout(120_000);
   // Imported here, not at the top, so Playwright's runner doesn't load @lifestory/core to list the tests (parts.spec.ts).
   const core = await import("@lifestory/core");
   const runtime = core.makeServerRuntime();
   const run = <A, E>(effect: Effect.Effect<A, E, ServerServices>) => runtime.runPromise(effect);
-  // "ok", or the tag of the typed error the call fails with.
   const outcome = <A, E>(effect: Effect.Effect<A, E, ServerServices>) =>
     run(effect.pipe(Effect.match({ onSuccess: () => "ok", onFailure: (error) => (error as { _tag: string })._tag })));
-  const proofRow = async (id: string) => {
-    const result = await run(
-      core.Database.use(({ pool }) =>
-        Effect.promise(() => pool.query("select task_id from proof where id = $1", [id])),
-      ),
-    );
-    return result.rows[0] as { task_id: string } | undefined;
-  };
+  const proofRows = async (bookId: string) =>
+    (
+      await run(
+        core.Database.use(({ pool }) =>
+          Effect.promise(() =>
+            pool.query("select id, task_id, requested_by from proof where book_id = $1 order by created_at", [bookId]),
+          ),
+        ),
+      )
+    ).rows as Array<{ id: string; task_id: string; requested_by: string | null }>;
+  const taskState = async (taskId: string) => (await run(core.Jobs.use((jobs) => jobs.status(taskId)))).state;
   try {
     const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
     const [parent, family] = ["user_parent", "org_example_family"];
-    const hero = {
-      name: `Nell ${suffix}`,
-      title: null,
-      pronouns: "she/her",
-      age: "young-child",
-    } as const;
-    const grown = {
-      name: `Abe ${suffix}`,
-      title: "Dad",
-      pronouns: "he/him",
-      age: "adult",
-    } as const;
     const existing = (await run(core.listBooks(parent, family))).books.map((book) => book.id);
     const { id: bookId } = await run(
       core.createBook(parent, family, {
         slug: "the-kite-day",
-        cast: { hero: hero, grownup: grown },
+        cast: {
+          hero: { name: `Nell ${suffix}`, title: null, pronouns: "she/her", age: "young-child" },
+          grownup: { name: `Abe ${suffix}`, title: "Dad", pronouns: "he/him", age: "adult" },
+        },
         existing,
       }),
     );
+    // A draft book has no proof, whatever changes; drawing it makes one, which nobody asked for.
+    await run(core.saveTextEdit(parent, { bookId, pageId: "p02", blockIndex: 0, content: "A draft's words." }));
+    expect(await proofRows(bookId)).toEqual([]);
     await markDrawn(bookId);
+    const [first, ...others] = await proofRows(bookId);
+    expect(others).toEqual([]);
+    expect(first!.requested_by).toBeNull();
+    // Nothing changed, nothing new: refreshing again (a retried task step) finds the same proof.
+    expect(await run(core.refreshBookProof(bookId, { requestedBy: null }))).toBe(first!.id);
 
-    // Rendering: deleting it right after the request removes the row and cancels the render, which takes seconds.
-    const rendering = await run(core.requestBookProof(parent, bookId));
-    const renderTask = (await proofRow(rendering.id))!.task_id;
-    expect(await outcome(core.deleteProof(parent, rendering.id))).toBe("ok");
-    expect(await proofRow(rendering.id)).toBeUndefined();
-    expect((await run(core.Jobs.use((jobs) => jobs.status(renderTask)))).state).toBe("cancelled");
+    // A text edit replaces it: the old row goes and its render stops; the new one names who changed the book.
+    await run(core.saveTextEdit(parent, { bookId, pageId: "p02", blockIndex: 0, content: "Nell flew the kite." }));
+    const [second, ...more] = await proofRows(bookId);
+    expect(more).toEqual([]);
+    expect(second!.id).not.toBe(first!.id);
+    expect(second!.requested_by).toBe(parent);
+    expect(["cancelled", "completed"]).toContain(await taskState(first!.task_id));
 
-    // Failed: a proof whose render stopped. Then two that render: one to approve, one to delete as a draft.
-    const failed = await run(core.requestBookProof(parent, bookId));
-    const failedTask = (await proofRow(failed.id))!.task_id;
-    await run(core.Jobs.use((jobs) => jobs.cancel(failedTask)));
-    const approved = await run(core.requestBookProof(parent, bookId));
-    const draft = await run(core.requestBookProof(parent, bookId));
-
-    await page.goto(`/__dev/log-me-in/parent@lifestory.dev?returnTo=/books/${bookId}`);
-    const row = (id: string) => page.getByTestId("proof").and(page.locator(`[data-proof-id="${id}"]`));
-    // The panel loads its list after the page; on a cold dev server that takes a while.
-    await expect(page.getByRole("button", { name: "Make a PDF proof" })).toBeVisible({ timeout: 30_000 });
-    await expect(row(failed.id)).toHaveAttribute("data-status", "failed");
-    for (const id of [approved.id, draft.id])
-      await expect(row(id)).toHaveAttribute("data-status", "ready", { timeout: 90_000 });
-    await run(core.approveProof(parent, approved.id));
-    await page.reload();
-    await expect(row(approved.id)).toHaveAttribute("data-approved", "true");
-
-    // The server decides, whatever the page shows: a viewer may not, and another family's member and an unknown proof
-    // find nothing.
-    expect(await outcome(core.deleteProof("user_grandparent", draft.id))).toBe("Forbidden");
-    expect(await outcome(core.deleteProof("user_operator", draft.id))).toBe("NotFound");
-    expect(await outcome(core.deleteProof(parent, "proof_does-not-exist"))).toBe("NotFound");
-
-    // The viewer sees the proofs and no Delete.
-    const viewer = await browser.newPage();
-    await viewer.goto(`/__dev/log-me-in/grandparent@lifestory.dev?returnTo=/books/${bookId}`);
-    await expect(viewer.getByTestId("proof")).toHaveCount(3, { timeout: 30_000 });
-    await expect(viewer.getByRole("button", { name: /^Delete proof/ })).toHaveCount(0);
-    await viewer.close();
-
-    // A ready draft: the confirmation names it; cancelling keeps it, confirming deletes it and its PDF.
-    const href = (await row(draft.id)
-      .getByRole("link", { name: /Download PDF/ })
-      .getAttribute("href"))!;
-    expect((await page.request.get(href)).status()).toBe(200);
-    const cancel = page.waitForEvent("dialog").then(async (dialog) => {
-      expect(dialog.message()).toMatch(
-        new RegExp(`^Delete the proof of Nell ${suffix} & Abe ${suffix}, made .*Its PDF is deleted too`),
-      );
-      await dialog.dismiss();
-    });
-    await row(draft.id)
-      .getByRole("button", { name: /^Delete proof of/ })
-      .click();
-    await cancel;
-    await expect(row(draft.id)).toHaveCount(1);
-    const confirm = page.waitForEvent("dialog").then((dialog) => dialog.accept());
-    await row(draft.id)
-      .getByRole("button", { name: /^Delete proof of/ })
-      .click();
-    await confirm;
-    await expect(row(draft.id)).toHaveCount(0);
-    expect(await proofRow(draft.id)).toBeUndefined();
-    expect((await page.request.get(href)).status()).toBe(404);
-
-    // The failed one goes the same way.
-    const confirmFailed = page.waitForEvent("dialog").then((dialog) => dialog.accept());
-    await row(failed.id)
-      .getByRole("button", { name: /^Delete proof of/ })
-      .click();
-    await confirmFailed;
-    await expect(page.getByTestId("proof")).toHaveCount(1);
-
-    // The approved one too (Sid), after a warning that names the approval: its PDF and approval go with it.
-    const approvedHref = (await row(approved.id)
-      .getByRole("link", { name: /Download PDF/ })
-      .getAttribute("href"))!;
-    const confirmApproved = page.waitForEvent("dialog").then(async (dialog) => {
-      expect(dialog.message()).toMatch(
-        /^Delete the APPROVED proof of .* approved for print by Pat Parent on .*its approval are deleted/,
-      );
-      await dialog.accept();
-    });
-    await row(approved.id)
-      .getByRole("button", { name: /^Delete proof of/ })
-      .click();
-    await confirmApproved;
-    await expect(page.getByTestId("proof")).toHaveCount(0);
-    expect(await proofRow(approved.id)).toBeUndefined();
-    expect((await page.request.get(approvedHref)).status()).toBe(404);
-    await page.reload();
-    await expect(page.getByText("No proofs yet.")).toBeVisible({ timeout: 30_000 });
+    // A render that failed: the list says so, a viewer can't retry, the parent's "Try again" replaces it.
+    await run(core.Jobs.use((jobs) => jobs.cancel(second!.task_id)));
+    const failed = (await run(core.listBookProofs(parent, bookId))).proofs;
+    expect(failed.map((proof) => [proof.id, proof.status, proof.current])).toEqual([[second!.id, "failed", true]]);
+    expect(await outcome(core.requestBookProof("user_grandparent", bookId))).toBe("Forbidden");
+    const retried = await run(core.requestBookProof(parent, bookId));
+    expect((await proofRows(bookId)).map((row) => row.id)).toEqual([retried.id]);
+    expect(retried.id).not.toBe(second!.id);
   } finally {
     await runtime.dispose();
   }
@@ -280,19 +202,19 @@ test("deleting a book deletes its proofs' PDFs, and no PDF is served without its
       }),
     );
     await markDrawn(bookId);
-    const proof = await run(core.requestBookProof(parent, bookId));
+    const [proof] = (await run(core.listBookProofs(parent, bookId))).proofs;
     let objectKey = "";
     await expect
       .poll(
         async () => {
-          const ready = (await run(core.listBookProofs(parent, bookId))).proofs.find((p) => p.id === proof.id);
+          const ready = (await run(core.listBookProofs(parent, bookId))).proofs.find((p) => p.id === proof!.id);
           objectKey = ready?.objectKey ?? "";
           return ready?.status;
         },
         { timeout: 90_000 },
       )
       .toBe("ready");
-    await run(core.approveProof(parent, proof.id));
+    await run(core.approveProof(parent, proof!.id));
 
     await page.goto("/__dev/log-me-in/grandparent@lifestory.dev?returnTo=/");
     const href = `/api/files/${objectKey}`;

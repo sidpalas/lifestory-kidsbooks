@@ -4,9 +4,12 @@ import type { ServerServices } from "@lifestory/core";
 import type { Locator, Page } from "@playwright/test";
 import { Effect } from "effect";
 
-/** Moves books past the photo steps, as if ordered and drawn with the story's stock figures. */
+/**
+ * Moves books past the photo steps, as if ordered and drawn with the story's stock figures, which starts each book's
+ * proof as the last drawn page does.
+ */
 export const markDrawn = async (...bookIds: ReadonlyArray<string>) => {
-  const { Database, makeServerRuntime, syncBookPeople } = await import("@lifestory/core");
+  const { Database, makeServerRuntime, refreshBookProof, syncBookPeople } = await import("@lifestory/core");
   const runtime = makeServerRuntime();
   try {
     await runtime.runPromise(
@@ -17,6 +20,7 @@ export const markDrawn = async (...bookIds: ReadonlyArray<string>) => {
       ).pipe(
         // The order adds the book's people to the family's (D61), as orderBook does.
         Effect.andThen(Effect.forEach(bookIds, (bookId) => syncBookPeople(bookId, { ordered: true }))),
+        Effect.andThen(Effect.forEach(bookIds, (bookId) => refreshBookProof(bookId, { requestedBy: null }))),
       ) as Effect.Effect<unknown, never, ServerServices>,
     );
   } finally {

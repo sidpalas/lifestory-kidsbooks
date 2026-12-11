@@ -8,7 +8,7 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { Config, Effect, Schema } from "effect";
 
 import { type Age, type Page, pageFigures, type PhotoFigure, storyAssetKey } from "../book-format/index.ts";
-import { loadBook } from "../books.ts";
+import { loadBook, refreshBookProof } from "../books.ts";
 import {
   LookChoices,
   lookOf,
@@ -678,6 +678,9 @@ export const drawPage = defineTask({
           }),
         ).pipe(Effect.as(null)),
       );
+      // The book's last page to settle makes its proof (Sid, 2026-12-11); a page change leaves the chosen drawing, so
+      // the proof changes only once the parent picks a new one.
+      yield* step(ctx, "proof", refreshBookProof(bookId, { requestedBy: null }).pipe(Effect.orDie));
       yield* step(
         ctx,
         "screen copies",
@@ -723,6 +726,9 @@ export const makeBook = defineTask({
           }),
         ).pipe(Effect.as(null)),
       );
+      // A book with no figure to draw is ready to read at once, so its proof starts here.
+      if (pageIds.length === 0)
+        yield* step(ctx, "proof", refreshBookProof(bookId, { requestedBy: null }).pipe(Effect.orDie));
       yield* step(
         ctx,
         "spawn",

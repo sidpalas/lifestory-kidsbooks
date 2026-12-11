@@ -32,7 +32,7 @@ import { BookExists, InvalidInput, NotFound } from "./errors.ts";
 import { requireFamilyAccess } from "./families.ts";
 import { Payments } from "./payments.ts";
 import { familyPrintStage, printIssues } from "./printing.ts";
-import { createProof, proofSummaries, releaseDeletedProof } from "./proofs.ts";
+import { proofSummaries, refreshProof, releaseDeletedProof } from "./proofs.ts";
 import { isOperatorSql, readableStoryVersion } from "./stories.ts";
 
 /** A person with the title only an adult has (`takesTitle`), so a child's never shows, prints or is stored. */
@@ -504,7 +504,7 @@ export const getBook = Effect.fn("books.get")(function* (userId: string, bookId:
  */
 export const bookProofContent = Effect.fn("books.proofContent")(function* (
   book: Effect.Success<ReturnType<typeof loadBook>>,
-  flow: BookFlow,
+  flow: Pick<BookFlow, "pages">,
 ) {
   const [castRows, edits] = yield* Effect.all([
     Database.query((db) => db.select().from(schema.bookCast).where(eq(schema.bookCast.bookId, book.id))),
@@ -534,7 +534,7 @@ export const bookProofContent = Effect.fn("books.proofContent")(function* (
 });
 
 /** A drawn page's layers in the version the parent chose, if the page is drawn. */
-const chosenLayers = (flow: BookFlow, pageId: string) => {
+const chosenLayers = (flow: Pick<BookFlow, "pages">, pageId: string) => {
   const page = flow.pages.find((candidate) => candidate.pageId === pageId);
   return page?.versions.find((version) => version.version === page.chosenVersion)?.layers;
 };
@@ -553,16 +553,51 @@ const familyPrint = (row: {
   };
 };
 
+/** A drawn book's pages, each with every version drawn so far and the parent's choice; the flow and proofs read them. */
+const bookPages = Effect.fn("books.pages")(function* (book: Effect.Success<ReturnType<typeof loadBook>>) {
+  const [pageRows, artRows] = yield* Effect.all([
+    Database.query((db) => db.select().from(schema.bookPage).where(eq(schema.bookPage.bookId, book.id))),
+    Database.query((db) => db.select().from(schema.bookPageArt).where(eq(schema.bookPageArt.bookId, book.id))),
+  ]);
+  const story = { storyId: book.storyId, version: book.version };
+  return book.manifest.pages.flatMap((page) => {
+    const row = pageRows.find((candidate) => candidate.pageId === page.pageId);
+    if (!row) return [];
+    const art = artRows.filter((candidate) => candidate.pageId === page.pageId);
+    const versions = [...new Set(art.map((a) => a.version))]
+      .toSorted((a, b) => a - b)
+      .map((version) => {
+        const figures = art.filter((a) => a.version === version);
+        return {
+          version,
+          layers: composePage(story, page, (_figure, index) => figures.find((a) => a.figure === index)?.objectKey),
+          clippedShare: Math.max(0, ...figures.map((a) => a.clippedShare)),
+        };
+      });
+    return [
+      {
+        pageId: page.pageId,
+        latestVersion: row.latestVersion,
+        chosenVersion: row.chosenVersion,
+        ready: row.ready,
+        changeNote: row.changeNote,
+        changeChips: row.changeChips as ReadonlyArray<PageChangeChip>,
+        reviewNote: row.reviewNote,
+        versions,
+      },
+    ];
+  });
+});
+
 /**
  * A book's photo-book state (D56, D57): likenesses and each drawn page's versions composed for BookPage.
  * Shared with the operator's review, which sees the same, photos included only on an opted-in book.
  */
 export const bookFlow = Effect.fn("books.flow")(function* (book: Effect.Success<ReturnType<typeof loadBook>>) {
-  const [likenessRows, poseRows, pageRows, artRows, consents, printRows] = yield* Effect.all([
+  const [likenessRows, poseRows, pages, consents, printRows] = yield* Effect.all([
     Database.query((db) => db.select().from(schema.bookLikeness).where(eq(schema.bookLikeness.bookId, book.id))),
     Database.query((db) => db.select().from(schema.bookPosePhoto).where(eq(schema.bookPosePhoto.bookId, book.id))),
-    Database.query((db) => db.select().from(schema.bookPage).where(eq(schema.bookPage.bookId, book.id))),
-    Database.query((db) => db.select().from(schema.bookPageArt).where(eq(schema.bookPageArt.bookId, book.id))),
+    bookPages(book),
     Database.query((db) =>
       db.select({ id: schema.consent.id }).from(schema.consent).where(eq(schema.consent.bookId, book.id)),
     ),
@@ -579,7 +614,6 @@ export const bookFlow = Effect.fn("books.flow")(function* (book: Effect.Success<
         .where(eq(schema.printOrder.bookId, book.id)),
     ),
   ]);
-  const story = { storyId: book.storyId, version: book.version };
   const likenesses: Array<BookFlow["likenesses"][number]> = [];
   for (const slot of book.manifest.characterSlots) {
     const row = likenessRows.find((candidate) => candidate.slotId === slot.slotId);
@@ -611,33 +645,6 @@ export const bookFlow = Effect.fn("books.flow")(function* (book: Effect.Success<
       ),
     });
   }
-  const pages = book.manifest.pages.flatMap((page) => {
-    const row = pageRows.find((candidate) => candidate.pageId === page.pageId);
-    if (!row) return [];
-    const art = artRows.filter((candidate) => candidate.pageId === page.pageId);
-    const versions = [...new Set(art.map((a) => a.version))]
-      .toSorted((a, b) => a - b)
-      .map((version) => {
-        const figures = art.filter((a) => a.version === version);
-        return {
-          version,
-          layers: composePage(story, page, (_figure, index) => figures.find((a) => a.figure === index)?.objectKey),
-          clippedShare: Math.max(0, ...figures.map((a) => a.clippedShare)),
-        };
-      });
-    return [
-      {
-        pageId: page.pageId,
-        latestVersion: row.latestVersion,
-        chosenVersion: row.chosenVersion,
-        ready: row.ready,
-        changeNote: row.changeNote,
-        changeChips: row.changeChips as ReadonlyArray<PageChangeChip>,
-        reviewNote: row.reviewNote,
-        versions,
-      },
-    ];
-  });
   const { dataRetention } = yield* AppConfig;
   const { checkout } = yield* Payments;
   const flow: BookFlow = {
@@ -682,6 +689,7 @@ export const setBookCast = Effect.fn("books.setCast")(function* (
   );
   // An ordered book's people follow its cast (D61); a draft's wait for the order.
   yield* syncBookPeople(input.bookId, { ordered: false });
+  yield* refreshBookProof(input.bookId, { requestedBy: userId });
 });
 
 /**
@@ -709,6 +717,7 @@ export const saveTextEdit = Effect.fn("books.saveTextEdit")(function* (
   const content = input.content?.trim() ?? null;
   if (content === null || content === block.content) {
     yield* Database.query((db) => db.delete(schema.bookTextEdit).where(key));
+    yield* refreshBookProof(input.bookId, { requestedBy: userId });
     return;
   }
   if (content.length === 0) return yield* new InvalidInput({ message: "A text block can't be empty." });
@@ -726,28 +735,50 @@ export const saveTextEdit = Effect.fn("books.saveTextEdit")(function* (
         set: { content },
       }),
   );
+  yield* refreshBookProof(input.bookId, { requestedBy: userId });
 });
 
 /**
- * Starts a PDF proof of the book as it stands: the cast as drawn now and the family's text edits, copied into the
- * proof (D27), so later changes don't alter it. Fails with InvalidInput while a role can't be drawn.
+ * Makes the book's proof follow the book (Sid, 2026-12-11): once every page is drawn, and until the parent sends it
+ * for review, each change to what a proof shows (the cast, text edits, chosen drawings) renders a new PDF proof of the
+ * book as it is and deletes the draft it replaces (`refreshProof`). Called after each of those changes and when the
+ * worker finishes drawing a page; does nothing before then, while a page redraws, or once nothing changed. Returns the
+ * current proof's ID, or null when there's none to make yet.
  */
-export const requestBookProof = Effect.fn("books.requestProof")(function* (userId: string, bookId: string) {
-  const { book } = yield* bookFor(userId, bookId, "edit");
-  const { view } = yield* getBook(userId, bookId);
-  if (view.roles.length < view.manifest.characterSlots.length)
-    return yield* new InvalidInput({ message: "Every role needs someone in it before the book can be printed." });
-  if (view.flow.status !== "changes")
-    return yield* new InvalidInput({
-      message: "A proof can be made once every page is drawn, until the book is sent for review.",
-    });
-  return yield* createProof({
+export const refreshBookProof = Effect.fn("books.refreshProof")(function* (
+  bookId: string,
+  options: { readonly requestedBy: string | null; readonly retry?: boolean },
+) {
+  const book = yield* loadBook(bookId);
+  if (book.status !== "changes") return null;
+  // The pages alone, not the whole flow: the worker runs this and has no payments (WorkerLayer).
+  const pages = yield* bookPages(book);
+  if (pages.some((page) => !page.ready)) return null;
+  const content = yield* bookProofContent(book, { pages });
+  if (book.manifest.characterSlots.some((slot) => !content.cast[slot.slotId])) return null;
+  const { id } = yield* refreshProof({
     familyId: book.familyId,
     bookId,
     storyVersionId: book.storyVersionId,
-    content: yield* bookProofContent(book, view.flow),
-    requestedBy: userId,
+    content,
+    requestedBy: options.requestedBy,
+    ...(options.retry ? { retry: true } : {}),
   });
+  return id;
+});
+
+/**
+ * "Try again" for a proof whose render failed: renders the book as it is once more. Proofs are otherwise made by
+ * themselves (`refreshBookProof`).
+ */
+export const requestBookProof = Effect.fn("books.requestProof")(function* (userId: string, bookId: string) {
+  yield* bookFor(userId, bookId, "edit");
+  const id = yield* refreshBookProof(bookId, { requestedBy: userId, retry: true });
+  if (!id)
+    return yield* new InvalidInput({
+      message: "The proof is made once every page is drawn, until the book is sent for review.",
+    });
+  return { id };
 });
 
 /** A book's proofs, newest first, for any member of its family. */

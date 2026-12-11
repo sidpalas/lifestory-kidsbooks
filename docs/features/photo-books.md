@@ -30,10 +30,12 @@ pages, or both, or approves it for print (`book.release`). Built on the fakes; t
   "Make my book" once everyone is drawn, then the page-change form under each page (chips "Doesn't look like
   {names}", which opens face, hair, age, build and skin, "Looks out of place in the book" and "Something's wrong in
   the picture", plus optional words; two new versions to choose from) and "Read your book": two steps in order above the
-  editor (read every page, with the changed pages linked; make a proof and approve it, which sends the book for
-  review in the same click), one marked current, a step with a redraw or a render under way marked in progress. Only
-  a proof of the book as it is now (cast, text, chosen drawings) offers "Approve and send for review", and none while
-  a page redraws; the server refuses an out-of-date proof too. The last page offers "Done reading: make your proof ↑".
+  editor (read every page, with the changed pages linked; check the proof and approve it, which sends the book for
+  review in the same click), one marked current, a step with a redraw or a render under way marked in progress. The
+  worker makes the proof by itself once the pages settle and again after each change (cast, text, chosen drawing),
+  replacing the previous draft, so the step shows one proof of the book as it is; it offers "Approve and send for
+  review" once ready, none while a page redraws, and "Try again" after a failed render. The server refuses a replaced
+  proof too. The last page offers "Done reading: check your proof ↑".
   A refused book shows the operator's note and each page's reason. From the order on, a strip of the book's stages (photos, drawing, read and
   approve, our review, print) marks where it is.
   From the order on, each cast card shows that role's approved sheet as a thumbnail that opens it across the card,
@@ -68,9 +70,9 @@ pages, or both, or approves it for print (`book.release`). Built on the fakes; t
 bad photo, a refused two-file drop, a dropped photo and one from the camera input, a corrected hair length that reaches the sheet prompt, an extra photo of someone else refused, a back-of-head hair photo the comparison can't place passing with a warning, a new main photo rechecking the extra photos, and the passing ones sent to the sheet, "Draw {name}" for each person, the recommended extra slots, a note and then "Draw again with another photo" using the child's last drawings (the full-body photo
 added after the main and smiling ones, drawn without the note), "Draw {name} again" for the grown-up from the same photos and prompt, no cover generated through those drawings, a refused new photo for the child, the order with the photos gone from storage and the cover page drawn from the final sheets and each person's sheet and expressions kept and shown with the cast, three page changes, each drawing two versions (one with the likeness chip narrowed to the face and words, one in
 words, one with a chip alone), the chips stored and turned into the figure prompt's sentences, with keep and use-new, the
-"Read your book" steps (the last page leading back to the proof, a proof out of date after a text edit with nothing to
-approve and the server refusing it, a new proof with the edit current, the card contained at 320 and 390 px, then
-"Approve and send for review"), the operator's character cards and decision contained at 320 and 390 px, the parent's rewritten text on the
+"Read your book" steps (no proof button, the last page leading back to the proof, the proof made by itself with the
+chosen drawings, a text edit replacing it with one that has the edit and the server refusing the replaced one, the card
+contained at 320 and 390 px, then "Approve and send for review"), the operator's character cards and decision contained at 320 and 390 px, the parent's rewritten text on the
 operator's page and flagged, a refusal
 with a page reason and a book note that the parent sees, operator approval, a second book opted in to photo review whose photos the operator sees and approval
 deletes, and the 24 h sweep of an abandoned draft. A second test covers the upload limits (D59): a refused request

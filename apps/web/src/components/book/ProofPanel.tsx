@@ -1,6 +1,6 @@
-// A book's PDF proofs: make one from the cast and text as they are now, watch it render, download it (D27), and
-// approve one for print, which sends the book for review. A parent deletes any of them after confirming, an approved one with a stronger warning (D32).
-// The page passes how to list, request, approve, and delete them.
+// A book's PDF proof (D27): the worker renders one by itself whenever the book's pages settle (Sid, 2026-12-11), so
+// while the parent reads the book the panel shows one proof of the book as it is, to download and approve, which sends
+// the book for review. After that the list is a record. The page passes how to list, retry, and approve them.
 import type { ProofSummary } from "@lifestory/core/contracts";
 import { useEffect, useState } from "react";
 
@@ -10,15 +10,15 @@ const formatBytes = (bytes: number) =>
   bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 export interface ProofList {
+  /** Whether the caller may approve the proof: an owner or editor while the book waits for page changes. */
   readonly canRequest: boolean;
   readonly proofs: ReadonlyArray<ProofSummary>;
 }
 
 export function ProofPanel({
   load,
-  request: requestProof,
+  retry,
   approve,
-  remove,
   hydrated,
   embedded = false,
   onProofs,
@@ -27,36 +27,35 @@ export function ProofPanel({
 }: {
   /** Lists the proofs. Must be stable for the same subject (the panel reloads when it changes). */
   load: () => Promise<ProofList>;
-  /** Starts one; rejects with a message for the parent. */
-  request: () => Promise<void>;
+  /** Renders the book again after a failed render; rejects with a message for the parent. */
+  retry: () => Promise<void>;
   /** Approves a ready proof for print and sends the book for review, in one action (D57). */
   approve: (proofId: string) => Promise<void>;
-  /** Deletes a proof, approved or not, with its PDF. */
-  remove: (proofId: string) => Promise<void>;
   hydrated: boolean;
   /** Inside the book's "Finish your book" steps, which give the heading. */
   embedded?: boolean;
   /** Told the list each time it loads, so the steps around the panel can follow it. */
   onProofs?: (list: ProofList) => void;
-  /** Reloads the list when it changes: the book changed, so a proof may no longer be current. */
+  /** Reloads the list when it changes: the book changed, so a new proof is on its way. */
   reloadKey?: string;
-  /** Why no proof can be approved and sent yet (a page still redrawing), shown instead of the button. */
+  /** Why the proof can't be approved and sent yet (a page still redrawing), shown instead of the button. */
   approveBlocked?: string | null;
 }) {
-  const [state, setState] = useState<{ canRequest: boolean; proofs: ReadonlyArray<ProofSummary> } | null>(null);
-  const [requesting, setRequesting] = useState(false);
+  const [state, setState] = useState<ProofList | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const [approving, setApproving] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const rendering = state?.proofs.some((proof) => proof.status === "rendering") ?? false;
+  // Polls while a proof renders, and while the parent reads a book whose proof hasn't started yet: the worker makes
+  // it right after drawing the last page.
+  const waiting =
+    (state?.proofs.some((proof) => proof.status === "rendering") ?? false) ||
+    (state !== null && state.canRequest && !state.proofs.some((proof) => proof.current));
   useEffect(() => {
     if (state) onProofs?.(state);
   }, [state, onProofs]);
-  // A proof of the book as it is now that's ready or on its way: another one would only repeat it.
-  const upToDate = state?.proofs.some((proof) => proof.current && proof.status !== "failed") ?? false;
 
-  // Loads the list, and polls it while a proof renders (a book takes a few seconds).
+  // Loads the list, and polls it while waiting (a book takes a few seconds).
   useEffect(() => {
     let cancelled = false;
     const fetchProofs = async () => {
@@ -64,14 +63,14 @@ export function ProofPanel({
       if (!cancelled) setState(next);
     };
     void fetchProofs();
-    const timer = rendering ? setInterval(() => void fetchProofs(), 1000) : undefined;
+    const timer = waiting ? setInterval(() => void fetchProofs(), 1000) : undefined;
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
     // reloadKey isn't read: a new one only asks for the list again.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
-  }, [load, rendering, reloadKey]);
+  }, [load, waiting, reloadKey]);
 
   const approveProof = async (proofId: string) => {
     setApproving(proofId);
@@ -81,45 +80,27 @@ export function ProofPanel({
       setState(await load());
     } catch (cause) {
       setError(cause instanceof Error && cause.message ? cause.message : "The book couldn't be sent.");
+      setState(await load());
     } finally {
       setApproving(null);
     }
   };
 
-  const deleteProof = async (proof: ProofSummary) => {
-    const made = `${proof.castNames.join(" & ")}, made ${new Date(proof.createdAt).toLocaleString()}`;
-    const sure = window.confirm(
-      proof.approvedAt
-        ? `Delete the APPROVED proof of ${made}? It was approved for print by ${proof.approvedBy ?? "a former member"} on ${new Date(proof.approvedAt).toLocaleString()}. The PDF and its approval are deleted, and it can't be undone: to print, you'd make and approve a new proof.`
-        : proof.status === "rendering"
-          ? `Delete the proof of ${made}? It stops rendering and won't be listed again.`
-          : `Delete the proof of ${made}? Its PDF is deleted too, and it can't be undone.`,
-    );
-    if (!sure) return;
-    setDeleting(proof.id);
+  const retryProof = async () => {
+    setRetrying(true);
     setError(null);
     try {
-      await remove(proof.id);
-      setState(await load());
-    } catch (cause) {
-      setError(cause instanceof Error && cause.message ? cause.message : "The proof couldn't be deleted.");
-    } finally {
-      setDeleting(null);
-    }
-  };
-
-  const request = async () => {
-    setRequesting(true);
-    setError(null);
-    try {
-      await requestProof();
+      await retry();
       setState(await load());
     } catch (cause) {
       setError(cause instanceof Error && cause.message ? cause.message : "The proof couldn't be started.");
     } finally {
-      setRequesting(false);
+      setRetrying(false);
     }
   };
+
+  // While the parent reads the book, only its current proof matters; later, every proof is part of the record.
+  const shown = state?.canRequest ? state.proofs.filter((proof) => proof.current) : (state?.proofs ?? []);
 
   return (
     <section
@@ -127,76 +108,57 @@ export function ProofPanel({
       aria-label="PDF proofs"
       data-testid="proofs"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {!embedded && (
-          <div>
-            <h2 className="font-medium">Print proof</h2>
-            <p className="text-sm text-muted-foreground">
-              A print-ready PDF of the whole book with the characters as shown, with bleed. Download it and check every
-              page, then approve it for print.
-            </p>
-          </div>
-        )}
-        {state?.canRequest && (
-          <Button
-            variant={upToDate ? "outline" : "default"}
-            onClick={() => void request()}
-            disabled={!hydrated || requesting}
-          >
-            {requesting ? "Starting…" : "Make a PDF proof"}
-          </Button>
-        )}
-      </div>
+      {!embedded && (
+        <div>
+          <h2 className="font-medium">Print proof</h2>
+          <p className="text-sm text-muted-foreground">
+            A print-ready PDF of the whole book with the characters as shown, with bleed. Download it and check every
+            page, then approve it for print.
+          </p>
+        </div>
+      )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
       )}
-      {state && state.proofs.length === 0 && <p className="text-sm text-muted-foreground">No proofs yet.</p>}
-      {state && state.proofs.length > 0 && (
+      {/* Laid out like a proof's row (a line, then a row of actions), so the page doesn't move when the list loads
+          or the proof arrives while the parent reads. */}
+      {(!state || shown.length === 0) && (
+        <div className="flex flex-col gap-2 py-2 text-sm text-muted-foreground">
+          <span>{!state ? "\u00a0" : state.canRequest ? "Making your proof…" : "No proofs yet."}</span>
+          <span className="min-h-8" />
+        </div>
+      )}
+      {state && shown.length > 0 && (
         <ul className="flex flex-col divide-y text-sm">
-          {state.proofs.map((proof) => (
+          {shown.map((proof) => (
             <li
               key={proof.id}
-              className="flex flex-wrap items-center justify-between gap-2 py-2"
+              className="flex flex-col gap-2 py-2"
               data-testid="proof"
               data-proof-id={proof.id}
               data-status={proof.status}
               data-approved={proof.approvedAt ? "true" : "false"}
-              data-current={proof.current ? "true" : "false"}
             >
               <span className="flex min-w-0 flex-col">
                 <span>
                   {proof.castNames.join(" & ")} · {new Date(proof.createdAt).toLocaleString()}
-                  {proof.requestedBy && <span className="text-muted-foreground"> · by {proof.requestedBy}</span>}
                 </span>
-                {proof.approvedAt ? (
+                {proof.approvedAt && (
                   <span className="font-medium text-emerald-700" data-testid="proof-approval">
                     ✓ Approved for print by {proof.approvedBy ?? "a former member"} on{" "}
                     {new Date(proof.approvedAt).toLocaleString()}
                   </span>
-                ) : (
-                  proof.expiresAt && (
-                    <span className="text-xs text-muted-foreground">
-                      Deleted on {new Date(proof.expiresAt).toLocaleDateString()} unless approved
-                    </span>
-                  )
-                )}
-                {!proof.current && (
-                  <span className="text-xs text-amber-700" data-testid="proof-outdated">
-                    Out of date: the book changed after this proof was made.
-                  </span>
                 )}
               </span>
-              <span className="flex flex-wrap items-center gap-3">
+              <span className="flex min-h-8 flex-wrap items-center gap-3">
                 {proof.status === "ready" ? (
                   <>
                     <a className="font-medium underline" href={`/api/files/${proof.objectKey}`} download>
                       Download PDF ({proof.pageCount} pages, {formatBytes(proof.bytes ?? 0)})
                     </a>
-                    {/* Only a proof of the book as it is now: approving an older one would send pages that changed. */}
                     {state.canRequest &&
-                      proof.current &&
                       (approveBlocked ? (
                         <span className="text-muted-foreground">{approveBlocked}</span>
                       ) : (
@@ -212,19 +174,19 @@ export function ProofPanel({
                 ) : proof.status === "rendering" ? (
                   <span className="text-muted-foreground">Making the PDF…</span>
                 ) : (
-                  <span className="text-destructive">Failed: make another proof</span>
-                )}
-                {state.canRequest && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-destructive hover:text-destructive"
-                    aria-label={`Delete proof of ${proof.castNames.join(" & ")}, made ${new Date(proof.createdAt).toLocaleString()}`}
-                    onClick={() => void deleteProof(proof)}
-                    disabled={!hydrated || deleting !== null}
-                  >
-                    {deleting === proof.id ? "Deleting…" : "Delete"}
-                  </Button>
+                  <>
+                    <span className="text-destructive">We couldn't make this proof.</span>
+                    {state.canRequest && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void retryProof()}
+                        disabled={!hydrated || retrying}
+                      >
+                        {retrying ? "Starting…" : "Try again"}
+                      </Button>
+                    )}
+                  </>
                 )}
               </span>
             </li>

@@ -215,7 +215,7 @@ function BookEditor() {
               className="w-fit"
               onClick={() => document.getElementById(FINISH_ID)?.scrollIntoView({ behavior: "smooth", block: "start" })}
             >
-              Done reading: make your proof ↑
+              Done reading: check your proof ↑
             </Button>
           )}
           {/* Under the page, in its column: the text editor beside or below it can grow and shrink with each page's

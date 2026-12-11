@@ -468,41 +468,52 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     ]);
     await evidence(page, "photo-page-changes");
 
-    // The finish steps, in order at the top of the page: read, then approve a proof, which sends the book in the same
-    // click. Nothing to approve until there's a proof of the book as it is.
+    // The finish steps, in order at the top of the page: read, then approve the proof, which sends the book in the
+    // same click. The worker keeps the proof up to date by itself: no button makes one.
     const finish = page.getByRole("region", { name: "Read your book" });
-    await expect(finish.getByTestId("finish-pages")).toHaveAttribute("data-state", "current");
     await expect(finish.getByTestId("finish-pages").getByRole("button", { name: "Page 1: new drawing" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Send for review" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Make a PDF proof/ })).toHaveCount(0);
     // The last page leads back up to the proof.
     await strip
       .getByRole("button", { name: /^Page / })
       .last()
       .click();
-    await page.getByRole("button", { name: "Done reading: make your proof ↑" }).click();
+    await page.getByRole("button", { name: "Done reading: check your proof ↑" }).click();
     await expect(finish.getByTestId("finish-proof")).toBeInViewport();
     const proofs = finish.getByRole("region", { name: "PDF proofs" });
-    await proofs.getByRole("button", { name: "Make a PDF proof" }).click();
-    const proof = proofs.getByTestId("proof").first();
+    const proof = proofs.getByTestId("proof");
     await expect(proof).toHaveAttribute("data-status", "ready", { timeout: 90_000 });
+    await expect(proof).toHaveCount(1);
     await expect(finish.getByTestId("finish-proof")).toHaveAttribute("data-state", "current");
-    const approveAndSend = proof.getByRole("button", { name: "Approve and send for review" });
-    await expect(approveAndSend).toBeVisible();
-    // A text change after the proof puts it out of date, with nothing to approve, until the text is as it was.
+    await expect(proof.getByRole("button", { name: "Approve and send for review" })).toBeVisible();
+    const proofIds = async () =>
+      (await sql<{ id: string }>("select id from proof where book_id = $1", [bookId])).map((row) => row.id);
+    const [firstProof] = await proofIds();
+    // The proof shows the chosen drawings (versions 2, 1 and 3), as the operator will review and print them.
+    const [proofArt] = await sql<{ art: string }>("select content->>'art' as art from proof where id = $1", [
+      firstProof,
+    ]);
+    for (const [pageId, version] of [
+      ["p01", 2],
+      ["p02", 1],
+      ["p03", 3],
+    ])
+      expect(proofArt!.art).toContain(`/pages/${pageId}/v${version}/`);
+    // A text change replaces the proof: the old one is deleted, and the new one renders with the edit.
     await strip.getByRole("button", { name: "Page 2" }).click();
     await page.getByLabel("Text block 1", { exact: true }).fill(`${child} ran outside.`);
     await page.getByRole("button", { name: "Save text block 1" }).click();
-    await expect(proof).toHaveAttribute("data-current", "false");
-    await expect(finish.getByTestId("finish-proof-outdated")).toBeVisible();
-    await expect(finish.getByTestId("finish-pages")).toHaveAttribute("data-state", "current");
-    await expect(approveAndSend).toHaveCount(0);
-    // The server refuses an out-of-date proof too, whatever the page shows.
-    const [stale] = await sql<{ id: string; user_id: string }>(
-      `select proof.id, "user".id as user_id from proof, "user" where proof.book_id = $1 and "user".email = $2`,
-      [bookId, `photos-${id}@lifestory.dev`],
-    );
+    await expect(proof).not.toHaveAttribute("data-proof-id", firstProof!);
+    await expect(proof).toHaveAttribute("data-status", "ready", { timeout: 90_000 });
+    await expect(proof).toHaveCount(1);
+    expect(await proofIds()).toEqual([await proof.getAttribute("data-proof-id")]);
+    // The server refuses the replaced proof too, whatever the page shows.
+    const [parentUser] = await sql<{ id: string }>(`select id from "user" where email = $1`, [
+      `photos-${id}@lifestory.dev`,
+    ]);
     const refused = await withCore(({ sendForReview }) =>
-      sendForReview(stale!.user_id, { bookId, proofId: stale!.id }).pipe(Effect.flip),
+      sendForReview(parentUser!.id, { bookId, proofId: firstProof! }).pipe(Effect.flip),
     );
     expect(refused).toMatchObject({ _tag: "InvalidInput", message: expect.stringContaining("changed after") });
     for (const width of [320, 390]) {
@@ -510,18 +521,12 @@ test("a parent puts the family into a book from photos, changes pages, and the o
       await expectContained(finish);
     }
     await page.setViewportSize({ width: 1280, height: 720 });
-    await evidence(page, "photo-proof-outdated");
-    // A new proof with the edit is current; the parent approves and sends that one, keeping their wording.
-    await proofs.getByRole("button", { name: "Make a PDF proof" }).click();
-    const fresh = proofs.getByTestId("proof").first();
-    await expect(fresh).toHaveAttribute("data-status", "ready", { timeout: 90_000 });
-    await expect(fresh).toHaveAttribute("data-current", "true");
-    await expect(finish.getByTestId("finish-proof-outdated")).toHaveCount(0);
-    await fresh.getByRole("button", { name: "Approve and send for review" }).click();
+    await evidence(page, "photo-proof-ready");
+    // The parent approves and sends the proof with the edit, keeping their wording.
+    await proof.getByRole("button", { name: "Approve and send for review" }).click();
     await expect(page.getByTestId("book-step")).toContainText("With our team");
     await expect(page.getByTestId("book-progress").locator("[aria-current=step]")).toHaveText(/Our review/);
     await expect(page.getByTestId("proof").first()).toHaveAttribute("data-approved", "true");
-    await expect(page.getByRole("button", { name: "Make a PDF proof" })).toHaveCount(0);
 
     // The operator sees the sheets and pages, never the photos of a book not opted in, and only decides: a reason
     // under a page makes it a refusal, which the family sees with the book's note.

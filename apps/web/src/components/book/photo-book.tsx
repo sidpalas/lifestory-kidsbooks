@@ -31,14 +31,7 @@ import { type ProofList, ProofPanel } from "~/components/book/ProofPanel";
 import { Button } from "~/components/ui/button";
 import { FileInput } from "~/components/ui/file-input";
 import { cn } from "~/lib/utils";
-import {
-  BookProofsResult,
-  DeleteProofResult,
-  deleteProofFn,
-  listBookProofsFn,
-  RequestBookProofResult,
-  requestBookProofFn,
-} from "~/server/books";
+import { BookProofsResult, listBookProofsFn, RequestBookProofResult, requestBookProofFn } from "~/server/books";
 import {
   choosePageVersionFn,
   drawSheetFn,
@@ -254,7 +247,7 @@ function BookProgress({ status }: { status: Flow["status"] }) {
   );
 }
 
-/** The book's proofs from the server, for any member: listing, and for owners and editors making and approving. */
+/** The book's proofs from the server, for any member: listing, and for owners and editors approving. */
 function BookProofs({
   view,
   canEdit,
@@ -268,7 +261,7 @@ function BookProofs({
 }) {
   const router = useRouter();
   const bookId = view.book.id;
-  // Reloads the list when the book changes (a page chosen, text saved), so each proof says whether it's current.
+  // Reloads the list when the book changes (a page chosen, text saved): the server is making a new proof.
   const stamp = JSON.stringify([view.cast, view.pages, view.flow.pages.map((page) => page.chosenVersion)]);
   const load = useCallback(
     async () => unwrapResult(BookProofsResult)(await listBookProofsFn({ data: { bookId } })),
@@ -280,16 +273,13 @@ function BookProofs({
       hydrated
       load={load}
       reloadKey={stamp}
-      request={async () => {
+      retry={async () => {
         unwrapResult(RequestBookProofResult)(await requestBookProofFn({ data: { bookId } }));
       }}
       approveBlocked={approveBlocked}
       approve={async (proofId) => {
         unwrapResult(FlowStepResult)(await sendForReviewFn({ data: { bookId, proofId } }));
         await router.invalidate();
-      }}
-      remove={async (proofId) => {
-        unwrapResult(DeleteProofResult)(await deleteProofFn({ data: { proofId } }));
       }}
       onProofs={canEdit ? onProofs : undefined}
     />
@@ -974,8 +964,8 @@ function Step({
 
 /**
  * The drawn book's last steps for the parent (D57), in the order they're done: read the pages (changing up to three
- * drawings and any text), then make a proof, check it, and approve it, which sends the book to our review in the same
- * action (Sid, 2026-11-25). Each step says what's left and what's still being drawn or made; the pages themselves are
+ * drawings and any text), then check the proof, which the worker keeps up to date by itself (Sid, 2026-12-11), and
+ * approve it, which sends the book to our review in the same action (Sid, 2026-11-25). Each step says what's left and what's still being drawn or made; the pages themselves are
  * the editor below.
  */
 function FinishBook({ view, canEdit }: { view: BookView; canEdit: boolean }) {
@@ -988,7 +978,6 @@ function FinishBook({ view, canEdit }: { view: BookView; canEdit: boolean }) {
   const proofs = list?.proofs ?? [];
   const making = proofs.some((proof) => proof.current && proof.status === "rendering");
   const ready = proofs.some((proof) => proof.current && proof.status === "ready");
-  const outdated = proofs.length > 0 && !proofs.some((proof) => proof.current && proof.status !== "failed");
   const pageNumber = (pageId: string) => manifest.pages.findIndex((page) => page.pageId === pageId) + 1;
   const redrawingPages = redrawing.map((page) => pageNumber(page.pageId)).join(", ");
   const showPage = (pageId?: string) => {
@@ -1002,7 +991,7 @@ function FinishBook({ view, canEdit }: { view: BookView; canEdit: boolean }) {
   };
   const onProofs = useCallback((next: ProofList) => setList(next), []);
 
-  // One step is current at a time: reading until there's a proof of the book as it is, then the proof.
+  // One step is current at a time: reading until the proof of the book as it is is ready, then the proof.
   const pagesState: StepState = redrawing.length > 0 ? "waiting" : ready || making ? "done" : "current";
   const proofState: StepState = making ? "waiting" : ready && redrawing.length === 0 ? "current" : "todo";
 
@@ -1018,8 +1007,8 @@ function FinishBook({ view, canEdit }: { view: BookView; canEdit: boolean }) {
         Read your book
       </h2>
       <p className="text-muted-foreground">
-        Every page is drawn. Read the pages, then approve a proof: that sends the book to our team, who check it before
-        it's printed.
+        Every page is drawn. Read the pages, then approve your proof: that sends the book to our team, who check it
+        before it's printed.
         {!canEdit && " Someone in your family who edits books does these."}
       </p>
       <ol className="grid gap-2 lg:grid-cols-2" aria-label="Steps to finish your book">
@@ -1045,29 +1034,17 @@ function FinishBook({ view, canEdit }: { view: BookView; canEdit: boolean }) {
               ))}
             </ul>
           )}
-          <Button
-            size="sm"
-            variant={pagesState === "current" ? "default" : "outline"}
-            className="w-fit"
-            onClick={() => showPage()}
-          >
+          {/* Always outlined: the proof arrives seconds after the pages, and a variant change would move the page. */}
+          <Button size="sm" variant="outline" className="w-fit" onClick={() => showPage()}>
             Read the pages
           </Button>
         </Step>
-        <Step n={2} title="Approve a proof and send it to us" state={proofState} testId="finish-proof">
+        <Step n={2} title="Approve your proof and send it to us" state={proofState} testId="finish-proof">
           <p>
-            The proof is the PDF we print, with your characters and text as they are now. Download it and check every
-            page. Approving it sends the book to our team, who email you if something needs changing; after that the
-            pages can't change.
+            The proof is the PDF we print. It updates by itself a few seconds after each change, so it always shows your
+            book as it is. Download it and check every page. Approving it sends the book to our team, who email you if
+            something needs changing; after that the pages can't change.
           </p>
-          {outdated && (
-            <p className="text-amber-700" data-testid="finish-proof-outdated">
-              You changed the book after your last proof. Make a new one, so we review and print the book as it is now.
-            </p>
-          )}
-          {ready && redrawing.length === 0 && (
-            <p className="font-medium">Your proof is ready: download it, check it, then approve it.</p>
-          )}
           <BookProofs
             view={view}
             canEdit={canEdit}

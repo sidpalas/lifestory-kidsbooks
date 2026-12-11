@@ -2,12 +2,13 @@
 // headless Chromium from the app's print page and stores the PDF under the family. A proof records what it shows,
 // so later text changes never alter it, and a print order can later reference it by ID.
 //
-// Proofs belong to a family's book (books.ts), which passes its cast and text edits as `ProofContent`. A parent
-// approves a book's proof for print; unapproved proofs expire (D31).
+// Proofs belong to a family's book (books.ts), which keeps one proof of the book as it is (`refreshProof`) while the
+// parent reads it, and passes its cast, text edits and chosen drawings as `ProofContent`. A parent approves a book's
+// proof for print; unapproved proofs expire (D31) once the book has moved on.
 import { randomUUID } from "node:crypto";
 
 import { schema } from "@lifestory/db";
-import { and, desc, eq, isNull, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 
@@ -61,35 +62,72 @@ const memberRole = (userId: string, familyId: string) =>
   ).pipe(Effect.map(([row]) => row?.role ?? null));
 
 /**
- * Records a proof of `storyVersionId` showing `content` for `familyId` and starts rendering it. The caller has
- * checked that the user may edit the family's books and that the story can draw the cast.
+ * Keeps one draft proof of a book showing `content`, the book as it is now (Sid, 2026-12-11): when the book's newest
+ * unapproved proof already shows it, nothing changes; otherwise a new proof is recorded and rendered, and the
+ * unapproved proofs it replaces are deleted with their renders and PDFs. Approved proofs are never touched. Safe to
+ * repeat and to run at the same time as another change: the book's row is locked while proofs are compared, so the
+ * same content never gets two proofs. `retry` replaces a proof of the same content that isn't ready, for a render
+ * that failed.
  */
-export const createProof = Effect.fn("proofs.create")(function* (input: {
+export const refreshProof = Effect.fn("proofs.refresh")(function* (input: {
   readonly familyId: string;
-  /** The book it shows. Older proofs of a story preview have none. */
   readonly bookId: string;
   readonly storyVersionId: string;
-  /** The version's additions the cast was checked against (D41); the proof always draws exactly these. */
   readonly content: ProofContent;
-  readonly requestedBy: string;
+  /** Who made the change that needed it; null when the worker finished drawing. */
+  readonly requestedBy: string | null;
+  readonly retry?: boolean;
 }) {
-  const id = `proof_${randomUUID()}`;
   const content = yield* Schema.encodeEffect(ProofContent)(input.content).pipe(Effect.orDie);
-  yield* Database.query((db) =>
-    db.insert(schema.proof).values({
-      id,
-      familyId: input.familyId,
-      bookId: input.bookId,
-      storyVersionId: input.storyVersionId,
-      content,
-      requestedBy: input.requestedBy,
+  const decode = Schema.decodeUnknownSync(ProofContent);
+  const { proof, created, replaced } = yield* Database.query((db) =>
+    db.transaction(async (tx) => {
+      await tx.execute(sql`select 1 from book where id = ${input.bookId} for update`);
+      const drafts = await tx
+        .select({
+          id: schema.proof.id,
+          status: schema.proof.status,
+          content: schema.proof.content,
+          taskId: schema.proof.taskId,
+        })
+        .from(schema.proof)
+        .where(and(eq(schema.proof.bookId, input.bookId), isNull(schema.proof.approvedAt)))
+        .orderBy(desc(schema.proof.createdAt));
+      const same = drafts.find(
+        (draft) => sameProofContent(decode(draft.content), input.content) && !(input.retry && draft.status !== "ready"),
+      );
+      const stale = drafts.filter((draft) => draft !== same);
+      if (stale.length > 0)
+        await tx.delete(schema.proof).where(
+          inArray(
+            schema.proof.id,
+            stale.map((draft) => draft.id),
+          ),
+        );
+      if (same) return { proof: same, created: false, replaced: stale };
+      const id = `proof_${randomUUID()}`;
+      await tx.insert(schema.proof).values({
+        id,
+        familyId: input.familyId,
+        bookId: input.bookId,
+        storyVersionId: input.storyVersionId,
+        content,
+        requestedBy: input.requestedBy,
+      });
+      return { proof: { id, taskId: null }, created: true, replaced: stale };
     }),
   );
-  const { taskId } = yield* Jobs.use((jobs) =>
-    jobs.spawn(renderProof, { proofId: id }, { idempotencyKey: `proof:${id}` }),
+  // A proof whose row was written but whose render never started (a crash in between) starts now; the key makes it once.
+  if (!proof.taskId) {
+    const { taskId } = yield* Jobs.use((jobs) =>
+      jobs.spawn(renderProof, { proofId: proof.id }, { idempotencyKey: `proof:${proof.id}` }),
+    ).pipe(Effect.orDie);
+    yield* Database.query((db) => db.update(schema.proof).set({ taskId }).where(eq(schema.proof.id, proof.id)));
+  }
+  yield* Effect.forEach(replaced, (draft) =>
+    releaseDeletedProof({ id: draft.id, familyId: input.familyId, taskId: draft.taskId }),
   );
-  yield* Database.query((db) => db.update(schema.proof).set({ taskId }).where(eq(schema.proof.id, id)));
-  return { id };
+  return { id: proof.id, created };
 });
 
 /** The proofs matching `where`, newest first, as the family sees them. */
@@ -181,30 +219,6 @@ export const approveProof = Effect.fn("proofs.approve")(function* (userId: strin
     db.select({ id: schema.bookOrder.id }).from(schema.bookOrder).where(eq(schema.bookOrder.bookId, bookId)),
   );
   if (order) yield* startPrinting(order.id, "proof");
-});
-
-/**
- * A parent deletes a proof, rendering, failed, ready, or approved (D32): its row with its approval, its render task if
- * it hasn't finished, and its PDF. Needs a role that edits books. A proof a print order names is refused: it records
- * what was printed (D63). If the render was mid-step, the PDF it writes has no row, and
- * `storage.sweep` deletes it.
- */
-export const deleteProof = Effect.fn("proofs.delete")(function* (userId: string, proofId: string) {
-  const [row] = yield* Database.query((db) =>
-    db.select({ familyId: schema.proof.familyId }).from(schema.proof).where(eq(schema.proof.id, proofId)),
-  );
-  if (!row) return yield* new NotFound({ entity: "proof", id: proofId });
-  yield* requireFamilyAccess(userId, row.familyId, "edit");
-  const [printed] = yield* Database.query((db) =>
-    db.select({ id: schema.printOrder.id }).from(schema.printOrder).where(eq(schema.printOrder.proofId, proofId)),
-  );
-  if (printed) return yield* new InvalidInput({ message: "This proof was sent to the printer, so it's kept." });
-  const [deleted] = yield* Database.query((db) =>
-    db.delete(schema.proof).where(eq(schema.proof.id, proofId)).returning({ taskId: schema.proof.taskId }),
-  );
-  if (!deleted) return; // Deleted by someone else meanwhile.
-  // The row is gone, so the proof is deleted for the family; what follows only frees resources sooner.
-  yield* releaseDeletedProof({ id: proofId, familyId: row.familyId, taskId: deleted.taskId });
 });
 
 /** A page's text with the proof's edits applied, tokens resolved: what BookPage prints. */

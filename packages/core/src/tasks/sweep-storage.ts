@@ -8,7 +8,10 @@ import { type ListedObject, ObjectStorage } from "../storage.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** How long a proof nobody approved stays, row and PDF (D31). An approved proof stays as long as its family. */
+/**
+ * How long a proof nobody approved stays, row and PDF (D31), once its book has moved on from page changes. An approved
+ * proof stays as long as its family.
+ */
 export const PROOF_TTL_MS = 30 * DAY_MS;
 /** How long a book that was never ordered stays, with its photos and sheets (D57). */
 export const DRAFT_TTL_MS = DAY_MS;
@@ -89,10 +92,20 @@ export const sweepStorage = defineTask({
       Effect.gen(function* () {
         const storage = yield* ObjectStorage;
         const now = Date.now();
+        // Not the proof of a book the parent is still reading: it's the one they'll approve (Sid, 2026-12-11).
         yield* Database.query((db) =>
-          db
-            .delete(schema.proof)
-            .where(and(isNull(schema.proof.approvedAt), lt(schema.proof.createdAt, new Date(now - PROOF_TTL_MS)))),
+          db.delete(schema.proof).where(
+            and(
+              isNull(schema.proof.approvedAt),
+              lt(schema.proof.createdAt, new Date(now - PROOF_TTL_MS)),
+              notExists(
+                db
+                  .select({ id: schema.book.id })
+                  .from(schema.book)
+                  .where(and(eq(schema.book.id, schema.proof.bookId), eq(schema.book.status, "changes"))),
+              ),
+            ),
+          ),
         );
         // A draft never ordered goes whole after 24 h (D57); its files follow below, as a missing book's. Not while
         // its Checkout may still be paid (D64: sessions expire after an hour), so no payment lands on a deleted book.

@@ -140,14 +140,14 @@ test("milestone 1: invite, family, viewer, a book and its cast, a text edit, an 
   await imagesLoaded(owner);
   await evidence(owner, "m1-editor");
 
-  // 6. A PDF proof of the whole book: the worker renders it, the owner downloads it, checks it, and approves it.
+  // 6. A PDF proof of the whole book: the worker renders it by itself after the text edit, the owner downloads it,
+  // checks it, and approves it. Only the proof of the book as it is now is listed.
   const proofs = owner.getByRole("region", { name: "PDF proofs" });
-  await proofs.getByRole("button", { name: "Make a PDF proof" }).click();
-  const proof = proofs.getByTestId("proof").first();
+  const proof = proofs.getByTestId("proof");
+  await expect(proof).toHaveCount(1);
   await expect(proof).toContainText(`${child} & ${grownup}`);
   await expect(proof).toHaveAttribute("data-status", "ready", { timeout: 60_000 });
   await expect(proof).toHaveAttribute("data-approved", "false");
-  await expect(proof).toContainText("unless approved");
   const downloading = owner.waitForEvent("download");
   await proof.getByRole("link", { name: /Download PDF \(3 pages/ }).click();
   const download = await downloading;
@@ -174,7 +174,6 @@ test("milestone 1: invite, family, viewer, a book and its cast, a text edit, an 
   await expect(gran.getByRole("button", { name: /Save text/ })).toHaveCount(0);
   const granProof = gran.getByRole("region", { name: "PDF proofs" }).getByTestId("proof").first();
   await expect(granProof.getByTestId("proof-approval")).toContainText("Approved for print by Robin");
-  await expect(gran.getByRole("button", { name: "Make a PDF proof" })).toHaveCount(0);
   await expect(gran.getByRole("button", { name: /^Approve/ })).toHaveCount(0);
   const href = await granProof.getByRole("link", { name: /Download PDF/ }).getAttribute("href");
   expect((await gran.request.get(href!)).status()).toBe(200);
