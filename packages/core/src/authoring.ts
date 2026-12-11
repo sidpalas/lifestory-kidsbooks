@@ -7,7 +7,7 @@ import { extname } from "node:path";
 
 import { schema } from "@lifestory/db";
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { Effect, SchemaIssue } from "effect";
+import { Effect } from "effect";
 
 import type { SessionUser } from "./auth.ts";
 import {
@@ -19,15 +19,13 @@ import {
   manifestAssets,
   presetFrame,
   type StoryDraft,
-  staticFontIssues,
-  storyAgreementIssues,
   storyAssetKey,
 } from "./book-format/index.ts";
 import type { AuthoredStory } from "./contracts.ts";
 import { Database } from "./database.ts";
 import { DraftChanged, Forbidden, InvalidInput, NotFound, StoryNotPublishable } from "./errors.ts";
-import { printTrimIssues } from "./print-ready.ts";
 import { ObjectStorage } from "./storage.ts";
+import { storyVersionIssues } from "./stories.ts";
 import { spawnStoryScreenCopies } from "./tasks/screen-copies.ts";
 
 // ---- Who may author ------------------------------------------------------------
@@ -404,56 +402,24 @@ export const uploadDraftAsset = Effect.fn("authoring.uploadAsset")(function* (
 
 // ---- Checking and publishing -----------------------------------------------------
 
-/** "pages › p02 › text › 1 › content: …" from a schema issue path, naming pages by their ID. */
-const issueText = (draft: StoryDraft, path: ReadonlyArray<PropertyKey>, message: string) => {
-  const parts = path.map((key, i) =>
-    path[i - 1] === "pages" && typeof key === "number" ? (draft.pages[key]?.pageId ?? key) : key,
-  );
-  return parts.length > 0 ? `${parts.map(String).join(" › ")}: ${message}` : message;
-};
-
-/** Everything that stops the draft publishing: the format's checks, files, fonts, and the trim. */
+/** Everything that stops the draft publishing: the checks an import runs (storyVersionIssues), on the stored files. */
 const publishIssues = Effect.fn("authoring.publishIssues")(function* (
   storyId: string,
   version: number,
   draft: StoryDraft,
 ) {
-  const decoded = yield* Effect.result(decodeStoryManifest(draft));
-  if (decoded._tag === "Failure") {
-    const { issues } = SchemaIssue.makeFormatterStandardSchemaV1()(decoded.failure.issue);
-    return [
-      ...issues.map((issue) =>
-        issueText(
-          draft,
-          (issue.path ?? []).map((segment) => (typeof segment === "object" ? segment.key : segment)),
-          issue.message,
-        ),
-      ),
-      // The trim decides the whole layout, so the author hears about it before the rest is done.
-      ...printTrimIssues(draft.trim),
-    ];
-  }
-  const manifest = decoded.success;
   const storage = yield* ObjectStorage;
   const stored = new Set(
     (yield* storage.list(storyAssetKey(storyId, version, "")).pipe(Effect.orDie)).map((object) => object.key),
   );
-  const missing = manifestAssets(manifest).filter((asset) => !stored.has(storyAssetKey(storyId, version, asset)));
-  const fonts = yield* Effect.forEach(
-    manifest.fonts.filter((font) => stored.has(storyAssetKey(storyId, version, font.asset))),
-    (font) =>
-      storage.get(storyAssetKey(storyId, version, font.asset)).pipe(
-        Effect.map((object) => ({ asset: font.asset, variable: isVariableFont(object.body) })),
+  return yield* storyVersionIssues(draft, {
+    has: (asset) => stored.has(storyAssetKey(storyId, version, asset)),
+    read: (asset) =>
+      storage.get(storyAssetKey(storyId, version, asset)).pipe(
+        Effect.map((object) => object.body),
         Effect.orDie,
       ),
-  );
-  return [
-    ...missing.map((asset) => `${asset}: file missing; upload it again`),
-    ...staticFontIssues(manifest),
-    ...storyAgreementIssues(manifest.pages),
-    ...printTrimIssues(manifest.trim),
-    ...fonts.filter((font) => font.variable).map((font) => `${font.asset}: variable font; use static instances`),
-  ];
+  });
 });
 
 /** What would stop the draft publishing now; empty when it can publish. */

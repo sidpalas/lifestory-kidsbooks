@@ -2,11 +2,12 @@ import { isDeepStrictEqual } from "node:util";
 
 import { schema } from "@lifestory/db";
 import { and, asc, desc, eq, isNotNull, not, or, sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Schema, SchemaIssue } from "effect";
 
 import {
   composePage,
   coverThumbnail,
+  decodeStoryDraft,
   decodeStoryManifest,
   exampleCast,
   isVariableFont,
@@ -18,7 +19,7 @@ import {
 } from "./book-format/index.ts";
 import type { StoryListing, StorySummary } from "./contracts.ts";
 import { Database } from "./database.ts";
-import { NotFound } from "./errors.ts";
+import { NotFound, StoryNotPublishable } from "./errors.ts";
 import { printTrimIssues } from "./print-ready.ts";
 import { ObjectStorage } from "./storage.ts";
 
@@ -175,14 +176,73 @@ export const canReadStoryAsset = Effect.fn("stories.canReadAsset")(function* (us
   return booked.length > 0;
 });
 
+/** "pages › p02 › frames › 0 › box: …" for each of a schema failure's issues, naming pages by their ID. */
+export const schemaIssueLines = (input: unknown, error: Schema.SchemaError): ReadonlyArray<string> => {
+  const pages = (input as { readonly pages?: unknown } | null)?.pages;
+  const pageId = (index: number) => {
+    const id = Array.isArray(pages) ? (pages[index] as { readonly pageId?: unknown } | null)?.pageId : undefined;
+    return typeof id === "string" ? id : index;
+  };
+  return SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues.map((issue) => {
+    const path = (issue.path ?? []).map((segment) => (typeof segment === "object" ? segment.key : segment));
+    const parts = path.map((key, i) => (path[i - 1] === "pages" && typeof key === "number" ? pageId(key) : key));
+    return parts.length > 0 ? `${parts.map(String).join(" › ")}: ${issue.message}` : issue.message;
+  });
+};
+
+/** The files a story version has so far, by their path in the manifest. */
+export interface VersionFiles {
+  readonly has: (asset: string) => boolean;
+  /** A file `has` says is there. */
+  readonly read: (asset: string) => Effect.Effect<Uint8Array>;
+}
+
+/**
+ * Everything that stops a story version being published, each on its own line; empty when it can be. The one rule set
+ * for both ways in: Studio's Check and Publish (D37), and importing a story directory (D33, the seed). `input` is the
+ * manifest as stored or uploaded. Its trim, fonts, and verbs are checked here rather than when decoding, so versions
+ * stored before those rules stay readable.
+ */
+export const storyVersionIssues = Effect.fn("stories.versionIssues")(function* (input: unknown, files: VersionFiles) {
+  const decoded = yield* Effect.result(decodeStoryManifest(input));
+  if (decoded._tag === "Failure") {
+    const draft = yield* Effect.result(decodeStoryDraft(input));
+    return [
+      ...schemaIssueLines(input, decoded.failure),
+      // The trim decides the whole layout, so the author hears about it before the rest is done.
+      ...(draft._tag === "Success" ? printTrimIssues(draft.success.trim) : []),
+    ];
+  }
+  const manifest = decoded.success;
+  const fonts = yield* Effect.forEach(
+    manifest.fonts.filter((font) => files.has(font.asset)),
+    (font) =>
+      files.read(font.asset).pipe(Effect.map((body) => ({ asset: font.asset, variable: isVariableFont(body) }))),
+  );
+  return [
+    ...manifestAssets(manifest)
+      .filter((asset) => !files.has(asset))
+      .map((asset) => `${asset}: file missing`),
+    // Fonts must be static so PDFs embed them as real fonts, not Type 3 (D27).
+    ...staticFontIssues(manifest),
+    // Verbs must agree with every pronoun the cast may have.
+    ...storyAgreementIssues(manifest.pages),
+    // The trim must suit the printer: Lulu's bleed and safe margin (D35).
+    ...printTrimIssues(manifest.trim),
+    ...fonts.filter((font) => font.variable).map((font) => `${font.asset}: variable font; use static instances`),
+  ];
+});
+
 export interface StoryVersionImport {
   readonly id: string;
   readonly storyId: string;
   readonly version: number;
   /** Unvalidated manifest JSON, as an author would upload it. */
   readonly manifest: unknown;
-  /** Reads an asset the manifest references, by its path in the manifest. */
-  readonly readAsset: (asset: string) => Promise<{ readonly body: Uint8Array; readonly contentType: string }>;
+  /** Reads an asset the manifest references, by its path in the manifest; undefined when there's no such file. */
+  readonly readAsset: (
+    asset: string,
+  ) => Promise<{ readonly body: Uint8Array; readonly contentType: string } | undefined>;
   readonly publishedAt: Date | null;
 }
 
@@ -215,48 +275,24 @@ const storeVersionFiles = Effect.fn("stories.storeVersionFiles")(function* (
 });
 
 /**
- * Validates a story version, uploads its assets, and records it. Idempotent: assets
- * are written to keys derived from the story and version, and an existing version
- * is left as it is. A version whose stored manifest or files differ is a defect,
- * because published versions never change; add a new version instead.
+ * Validates a story version, uploads its assets, and records it. Fails with StoryNotPublishable listing every issue
+ * (storyVersionIssues, the checks Studio's Publish runs) before writing anything. Idempotent: assets are written to
+ * keys derived from the story and version, and an existing version is left as it is. A version whose stored manifest
+ * or files differ is a defect, because published versions never change; add a new version instead.
  */
 export const importStoryVersion = Effect.fn("stories.importVersion")(function* (input: StoryVersionImport) {
-  const manifest: StoryManifest = yield* decodeStoryManifest(input.manifest).pipe(Effect.orDie);
-  // The trim must suit the printer: Lulu's bleed and safe margin (D35). Checked here, like fonts below, so versions
-  // stored before the rule stay readable.
-  const trimProblems = printTrimIssues(manifest.trim);
-  if (trimProblems.length > 0) {
-    return yield* Effect.die(
-      new Error(`story ${input.storyId} v${input.version} won't print:\n${trimProblems.join("\n")}`),
-    );
-  }
-  // Fonts must be static so PDFs embed them as real fonts, not Type 3 (D27). Checked here, not when decoding,
-  // so versions stored before the rule stay readable.
-  const fontAssets = new Set(manifest.fonts.map((font) => font.asset));
-  const files = yield* Effect.forEach(manifestAssets(manifest), (asset) =>
-    Effect.promise(() => input.readAsset(asset)).pipe(Effect.map((file) => ({ asset, ...file }))),
+  const shape = yield* Effect.result(decodeStoryDraft(input.manifest));
+  const read = yield* Effect.forEach(shape._tag === "Success" ? manifestAssets(shape.success) : [], (asset) =>
+    Effect.promise(() => input.readAsset(asset)).pipe(Effect.map((file) => (file ? [{ asset, ...file }] : []))),
   );
-  const fontProblems = [
-    ...staticFontIssues(manifest),
-    ...files
-      .filter((file) => fontAssets.has(file.asset) && isVariableFont(file.body))
-      .map((file) => `${file.asset}: variable font; use static instances`),
-  ];
-  if (fontProblems.length > 0) {
-    return yield* Effect.die(
-      new Error(`story ${input.storyId} v${input.version} has fonts that won't print:\n${fontProblems.join("\n")}`),
-    );
-  }
-  // Verbs must agree with every pronoun the cast may have. Checked here, not when decoding, so versions stored before
-  // the rule stay readable.
-  const agreementProblems = storyAgreementIssues(manifest.pages);
-  if (agreementProblems.length > 0) {
-    return yield* Effect.die(
-      new Error(
-        `story ${input.storyId} v${input.version} has verbs that won't agree:\n${agreementProblems.join("\n")}`,
-      ),
-    );
-  }
+  const files = read.flat();
+  const byAsset = new Map(files.map((file) => [file.asset, file.body]));
+  const issues = yield* storyVersionIssues(input.manifest, {
+    has: (asset) => byAsset.has(asset),
+    read: (asset) => Effect.succeed(byAsset.get(asset)!),
+  });
+  if (issues.length > 0) return yield* new StoryNotPublishable({ issues });
+  const manifest: StoryManifest = yield* decodeStoryManifest(input.manifest).pipe(Effect.orDie);
   yield* storeVersionFiles(input.storyId, input.version, files);
   const [stored] = yield* Database.query(async (db) => {
     await db
