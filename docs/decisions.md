@@ -82,6 +82,9 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   aren't the operator, not as a one-person shortcut now.
 - **Reopen if:** stories are authored outside the repository (the upload endpoint then replaces this), or a story's
   assets grow too large to ship in the image.
+- **Changed by D65 (2026-12-11):** Studio imports a story directory as a zip, as a draft the author checks and
+  publishes, so a book made outside the repository no longer needs copying into the container. The command stays for
+  the seed and for stories the image ships.
 
 ### D38. Agents sign in to production as an ordinary family the operator invites — Decided (Sid, 2026-11-19)
 
@@ -1591,6 +1594,29 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
 - **Reopen if:** studios arrive (authoring through studio membership), authors need to work on one story together,
   moderation needs a review step before a version reaches families, or uploads need to go straight to storage
   (presigned PUTs) because art outgrows the 40 MB limit.
+
+### D65. Studio imports a story directory as a zip; the browser sends it file by file as a draft — Requested (Sid, 2026-12-11) / Made
+
+- **What:** Studio's home (`/author`, "Import a story") takes a zip of a story directory (`story.json`,
+  `manifest.json` and the files it names, as `story-from-export.ts` writes it; story.json at the top or in the zip's
+  one folder, `__MACOSX` ignored). It becomes the draft of the author's story at story.json's address, opening the
+  next version or replacing the draft open there, or a new story when the author has none at that address
+  (`draftForImport`). The author previews it, then checks and publishes it like any draft (D37), through the checks
+  `story-import.ts` runs (D33, `storyVersionIssues`). story.json's ID, version number and date don't apply: Studio
+  numbers versions itself. A manifest that isn't book format 4's shape lists every problem and creates nothing; a
+  file the zip lacks keeps its path and Check lists it as missing.
+- **How:** the browser reads the zip (its central directory, each entry inflated on demand with the platform's
+  `DecompressionStream`; no dependency, no ZIP64) and uploads each file the manifest names through the draft's
+  existing upload route, three at a time, then saves the manifest with its paths pointed at the uploaded files
+  (`withAssetPaths`). So every file passes D37's checks and limits (type by bytes, 40 MB art, 5 MB SVG and fonts,
+  static fonts), the web server holds at most three files at once under the 3 GiB orb cap, and no new endpoint takes
+  a whole book.
+- **Why:** a real book reached production by copying its directory into the web container over SSH and running
+  `story-import.ts` there, a manual production write. Rejected: a server route taking the whole zip (one request of
+  tens to hundreds of MB, buffered and unpacked in the web server, beside D37's per-file limits) and a server-side zip
+  library (a dependency for what the browser already does).
+- **Reopen if:** books outgrow 40 MB files or zips over 4 GB (then presigned uploads, D37), or authors need to import
+  a folder without zipping it (then a folder picker feeding the same upload loop).
 
 ### D42. Story art is made outside the app and arrives as a story directory; there is no in-app art import — Decided (Sid, 2026-11-19) / Changed (2026-11-24)
 

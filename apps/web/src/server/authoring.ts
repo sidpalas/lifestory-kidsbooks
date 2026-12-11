@@ -3,6 +3,7 @@ import {
   canAuthor,
   checkDraft,
   createStory,
+  draftForImport,
   getDraft,
   grantAuthor,
   listAuthoredStories,
@@ -72,6 +73,22 @@ export const createStoryFn = createServerFn({ method: "POST" })
   )
   .handler(({ data }) =>
     runEffect(CreateStoryResult, currentUser.pipe(Effect.flatMap((user) => createStory(user, data)))),
+  );
+
+export const DraftForImportResult = ResultSchema(
+  Schema.Struct({ storyId: Schema.String, version: Schema.Number, revision: Schema.Number, existing: Schema.Boolean }),
+  Schema.Union([NotAuthenticated, Forbidden, NotFound, InvalidInput]),
+);
+
+/** The draft a story directory goes into: the author's story at story.json's address, or a new one (D65). */
+export const draftForImportFn = createServerFn({ method: "POST" })
+  .validator(
+    Schema.toStandardSchemaV1(
+      Schema.Struct({ title: Text(120), slug: Text(60), summary: Schema.Trim.check(Schema.isMaxLength(500)) }),
+    ),
+  )
+  .handler(({ data }) =>
+    runEffect(DraftForImportResult, currentUser.pipe(Effect.flatMap((user) => draftForImport(user, data)))),
   );
 
 const DraftFailures = Schema.Union([NotAuthenticated, Forbidden, NotFound]);

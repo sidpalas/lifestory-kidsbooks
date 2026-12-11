@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { schema } from "@lifestory/db";
 import { and, asc, desc, eq, isNotNull, not, or, sql } from "drizzle-orm";
-import { Effect, Schema, SchemaIssue } from "effect";
+import { Effect, Schema } from "effect";
 
 import {
   composePage,
@@ -12,10 +12,11 @@ import {
   exampleCast,
   isVariableFont,
   manifestAssets,
+  schemaIssueLines,
   staticFontIssues,
   storyAgreementIssues,
   storyAssetKey,
-  type StoryManifest,
+  StoryManifest,
 } from "./book-format/index.ts";
 import type { StoryListing, StorySummary } from "./contracts.ts";
 import { Database } from "./database.ts";
@@ -176,20 +177,6 @@ export const canReadStoryAsset = Effect.fn("stories.canReadAsset")(function* (us
   return booked.length > 0;
 });
 
-/** "pages › p02 › frames › 0 › box: …" for each of a schema failure's issues, naming pages by their ID. */
-export const schemaIssueLines = (input: unknown, error: Schema.SchemaError): ReadonlyArray<string> => {
-  const pages = (input as { readonly pages?: unknown } | null)?.pages;
-  const pageId = (index: number) => {
-    const id = Array.isArray(pages) ? (pages[index] as { readonly pageId?: unknown } | null)?.pageId : undefined;
-    return typeof id === "string" ? id : index;
-  };
-  return SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues.map((issue) => {
-    const path = (issue.path ?? []).map((segment) => (typeof segment === "object" ? segment.key : segment));
-    const parts = path.map((key, i) => (path[i - 1] === "pages" && typeof key === "number" ? pageId(key) : key));
-    return parts.length > 0 ? `${parts.map(String).join(" › ")}: ${issue.message}` : issue.message;
-  });
-};
-
 /** The files a story version has so far, by their path in the manifest. */
 export interface VersionFiles {
   readonly has: (asset: string) => boolean;
@@ -204,7 +191,7 @@ export interface VersionFiles {
  * stored before those rules stay readable.
  */
 export const storyVersionIssues = Effect.fn("stories.versionIssues")(function* (input: unknown, files: VersionFiles) {
-  const decoded = yield* Effect.result(decodeStoryManifest(input));
+  const decoded = yield* Effect.result(Schema.decodeUnknownEffect(StoryManifest)(input, { errors: "all" }));
   if (decoded._tag === "Failure") {
     const draft = yield* Effect.result(decodeStoryDraft(input));
     return [

@@ -6,7 +6,7 @@
 // The manifest holds only what the author made. A family's choices (who fills each role, their sheets, the drawn
 // figures, text edits) live on their book and are applied when a page is rendered, so one story version serves every
 // family unchanged.
-import { Effect, Schema } from "effect";
+import { Effect, Schema, SchemaIssue } from "effect";
 
 import { Age } from "./ages.ts";
 import { tokenIssues } from "./text.ts";
@@ -392,6 +392,20 @@ export const decodeStoryManifest = (input: unknown) =>
   Effect.suspend(() => Schema.decodeUnknownEffect(StoryManifest)(input));
 
 export const decodeStoryDraft = (input: unknown) => Effect.suspend(() => Schema.decodeUnknownEffect(StoryDraft)(input));
+
+/** "pages › p02 › frames › 0 › box: …" for each of a schema failure's issues, naming pages by their ID. */
+export const schemaIssueLines = (input: unknown, error: Schema.SchemaError): ReadonlyArray<string> => {
+  const pages = (input as { readonly pages?: unknown } | null)?.pages;
+  const pageId = (index: number) => {
+    const id = Array.isArray(pages) ? (pages[index] as { readonly pageId?: unknown } | null)?.pageId : undefined;
+    return typeof id === "string" ? id : index;
+  };
+  return SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues.map((issue) => {
+    const path = (issue.path ?? []).map((segment) => (typeof segment === "object" ? segment.key : segment));
+    const parts = path.map((key, i) => (path[i - 1] === "pages" && typeof key === "number" ? pageId(key) : key));
+    return parts.length > 0 ? `${parts.map(String).join(" › ")}: ${issue.message}` : issue.message;
+  });
+};
 
 /** Decodes a stored story version: published ones as manifests, the author's unpublished draft only by its shape. */
 export const decodeStoryVersion = (input: unknown, publishedAt: Date | null) =>

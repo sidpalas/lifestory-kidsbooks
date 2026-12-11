@@ -214,8 +214,11 @@ node packages/core/src/story-from-export.ts --export <export dir> --config fixtu
   --sheet <stock sheet image> --out .amp/in/dream-adventure [--stock <dir of pNN.png stock figures>]
 ```
 
-To publish it in production, copy the directory into the web container over the bot's SSH key, then import it from
-there; this writes production data, so it needs a request in the thread:
+To publish it in production, zip the directory (`cd .amp/in && zip -r dream-adventure.zip dream-adventure`, or
+Compress in Finder) and import it in Studio: `/author`, "Import a story" (D65). It arrives as a draft of the next
+version (or a new story) for you to preview, Check and Publish; files go up one by one under the usual upload limits.
+The older way copies the directory into the web container over the bot's SSH key and imports it there; this writes
+production data by hand, so it needs a request in the thread:
 
 ```sh
 tar -C .amp/in -cz dream-adventure | ssh <ssh options above> <web service-instance ID>@ssh.railway.com \

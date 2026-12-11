@@ -318,6 +318,29 @@ export const saveDraft = Effect.fn("authoring.saveDraft")(function* (
   return yield* draftView({ ...story, title: input.title, summary: input.summary }, saved);
 });
 
+/**
+ * The draft a story directory (story.json, manifest.json and its files, D33) is imported into, from Studio (D65): the
+ * draft of `user`'s story at that address, opening the next version if none is open, or a new story. The browser
+ * then uploads the files one by one through uploadDraftAsset and saves the manifest over the draft, which the author
+ * checks and publishes as usual. story.json's ID, version and date don't apply: Studio numbers versions itself.
+ */
+export const draftForImport = Effect.fn("authoring.draftForImport")(function* (
+  user: SessionUser,
+  input: { readonly title: string; readonly slug: string; readonly summary: string },
+) {
+  yield* requireAuthor(user);
+  const [own] = yield* Database.query((db) =>
+    db
+      .select({ id: schema.story.id })
+      .from(schema.story)
+      .where(and(eq(schema.story.authorId, user.id), eq(schema.story.slug, input.slug))),
+  );
+  const storyId = own ? own.id : (yield* createStory(user, input)).id;
+  if (own) yield* startNextVersion(user, storyId);
+  const { draft } = yield* draftOf(user, storyId);
+  return { storyId, version: draft.version, revision: draft.revision, existing: Boolean(own) };
+});
+
 // ---- Uploads -------------------------------------------------------------------
 const UPLOAD_TYPES: Record<
   string,

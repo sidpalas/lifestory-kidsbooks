@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { StudioBar } from "~/components/app-shell";
 import { message } from "~/components/authoring/fields";
+import { ImportStory } from "~/components/authoring/story-import";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Input } from "~/components/ui/input";
@@ -40,6 +41,7 @@ function AuthoringHome() {
         {canAuthor ? (
           <>
             <NewStory />
+            <ImportStory />
             <Card>
               <CardHeader>
                 <CardTitle>Your stories</CardTitle>

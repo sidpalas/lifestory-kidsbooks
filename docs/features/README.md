@@ -52,6 +52,8 @@ Show the user the images from that directory; a PASS line with no evidence looke
   `verify e2e -- authoring`, `verify proof`.
 - [page-previews](page-previews.md): pages fit phones and desktop in the book editor, story page, and draft
   preview, keeping their shape. `verify layout`.
+- Importing a story directory into Studio as a zip (D65): a draft the author checks and publishes, with the same
+  checks as `story:import`. Covered by `verify e2e -- story-directory`; no map file yet.
 - Book of a story, its cast, and the text editor: covered by `e2e -- milestone1 books`; no map file yet.
 - [photo-books](photo-books.md): photos per role, the check, sheets and preview rounds, the order, page changes and
   our review (D56–D58; being built, replaces looks and parts). `verify e2e -- photo-book` once its spec lands.
