@@ -1,6 +1,6 @@
 // verify layout: docs/features/page-previews.md. Opens a family's book of --story (making one if the family has none),
 // the story's own page, and, when the account authors a story with a draft open, its draft preview, at 320 and 390
-// CSS px (phones) and 1280 (desktop). On each it checks every page preview keeps the page's shape, fits the screen
+// CSS px (phones), 1024 (the narrowest desktop), and 1280. On each it checks every page preview keeps the page's shape, fits the screen
 // (or the strip it scrolls in), overlaps no other preview, and that the page doesn't scroll sideways; it screenshots
 // each view.
 // It writes a book only when the family has none of the story.
@@ -8,7 +8,7 @@ import { signedIn } from "./browser.ts";
 import type { Report } from "./report.ts";
 import type { Stack } from "./stack.ts";
 
-const WIDTHS = [320, 390, 1280];
+const WIDTHS = [320, 390, 1024, 1280];
 
 interface Measured {
   readonly scrollWidth: number;
@@ -116,6 +116,19 @@ export const layout = async (stack: Stack, report: Report, options: { story: str
             if (overlap) problems.push(`previews ${i + 1} and ${i + j + 2} overlap`);
           });
         });
+        // On desktop the book editor's text sits beside the page, close to it and wide enough to edit in.
+        if (name === "book" && width >= 1024) {
+          const gap = await page.evaluate(() => {
+            const sheet = document.querySelector("[data-testid=editor-page]")!.getBoundingClientRect();
+            const text = document.querySelector("[aria-label='Page text']")!.getBoundingClientRect();
+            return { between: text.left - sheet.right, text: text.width, beside: text.top < sheet.bottom };
+          });
+          report.check(
+            `book ${width}px text`,
+            gap.beside && gap.between <= 48 && gap.text >= 280,
+            `text editor ${Math.round(gap.text)} px wide (at least 280), ${Math.round(gap.between)} px right of the page (at most 48)${gap.beside ? "" : ", not beside it"}`,
+          );
+        }
         const widths = [...new Set(previews.map((p) => Math.round(p.right - p.left)))].join("/");
         report.check(
           `${name} ${width}px`,

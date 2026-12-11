@@ -15,9 +15,9 @@ import {
 } from "@lifestory/core/contracts";
 import { createFileRoute, Link, notFound, redirect, useRouter } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 
-import { BookPage, ScaledPage, StoryFonts } from "~/components/book/BookPage";
+import { BookPage, pageSizeIn, ScaledPage, StoryFonts } from "~/components/book/BookPage";
 import { EDITOR_ID, FINISH_ID, PageChange, PhotoBookSteps } from "~/components/book/photo-book";
 import { confirmDeleteBook } from "~/components/family-library";
 import { draftOf, PersonChooser, personOf, takenBy } from "~/components/make-book";
@@ -169,7 +169,14 @@ function BookEditor() {
 
       <PhotoBookSteps view={view} canEdit={canEdit} />
 
-      <section id={EDITOR_ID} aria-label="Editor" className="grid scroll-mt-4 gap-6 lg:grid-cols-[auto_minmax(0,1fr)]">
+      {/* Beside the text on desktop, the page's column is as wide as the page at the editor's scale, not as its widest
+          line of words, and gives way (the page shrinks) before the text column narrows past 18rem. */}
+      <section
+        id={EDITOR_ID}
+        aria-label="Editor"
+        className="grid scroll-mt-4 gap-6 lg:grid-cols-[minmax(0,var(--page-width))_minmax(18rem,1fr)]"
+        style={{ "--page-width": `${pageSizeIn(manifest.trim).widthIn * EDITOR_SCALE}in` } as CSSProperties}
+      >
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span>
@@ -191,7 +198,7 @@ function BookEditor() {
             </span>
           </div>
           <div className="w-fit rounded-sm shadow-md ring-1 ring-black/10" data-testid="editor-page">
-            <ScaledPage trim={manifest.trim} scale={0.72}>
+            <ScaledPage trim={manifest.trim} scale={EDITOR_SCALE}>
               <TextDraftPage
                 key={page.pageId}
                 view={view}
@@ -262,6 +269,9 @@ function BookEditor() {
     </main>
   );
 }
+
+/** The page in the editor, at its widest, as a share of its printed size. */
+const EDITOR_SCALE = 0.72;
 
 // Drafts typed into the text editor show on the page before they're saved, through this small shared store.
 const drafts = new Map<string, string>();
@@ -352,7 +362,7 @@ function TextEditor({
               </span>
               <textarea
                 aria-label={`Text block ${i + 1}`}
-                className="min-h-24 rounded-md border bg-transparent p-2 text-sm"
+                className="field-sizing-content min-h-24 rounded-md border bg-transparent p-2 text-sm"
                 value={values[i]}
                 readOnly={!canEdit}
                 onChange={(event) => {

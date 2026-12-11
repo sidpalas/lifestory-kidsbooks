@@ -24,8 +24,9 @@ one the run says so and checks the other two.
 
 ## Verify
 
-`mise run verify -- layout [--story the-kite-day] [--as operator@lifestory.dev]` at 320, 390, and 1280 px: each
-preview shows the page's whole shape, stays on screen, overlaps no other, and the page doesn't scroll sideways.
+`mise run verify -- layout [--story the-kite-day] [--as operator@lifestory.dev]` at 320, 390, 1024, and 1280 px: each
+preview shows the page's whole shape, stays on screen, overlaps no other, and the page doesn't scroll sideways. From
+1024 px the book editor's text sits beside its page, at most 48 px from it and at least 280 px wide.
 A preview in a strip that scrolls sideways (the book editor's) needs to fit the strip, not the screen. Screenshots
 per view and width. `e2e -- books` asserts the same for the book editor at 320 px, and that changing pages from the
 strip moves neither the window nor the strip.
@@ -40,4 +41,7 @@ strip moves neither the window nor the strip.
   after a story is imported or published and after a book's figures are drawn; a copy still missing is made on its
   first request. Print (no `ScaledPage`) loads the originals. Story files are cached for a year (versions never
   change), family files for an hour, each with an ETag.
+- On desktop the book editor's page column is as wide as the page at 0.72, not as its widest line of words (the
+  "Change the drawing" row once widened it and left the text 133 px wide; Sid, 2026-12-11). A landscape page shrinks
+  in that column before the text column narrows past 18rem.
 - `verify proof` undoes the scaling to compare at full size; it knows `ScaledPage`'s structure.
