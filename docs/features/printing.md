@@ -52,6 +52,9 @@ emailed (the operator writes about a problem, the carrier about delivery). `PRIN
 - The allowed status moves are `PRINT_TRANSITIONS` (`packages/core/src/printing.ts`); a report it doesn't allow is
   ignored, so a late or repeated webhook changes nothing.
 - Payment owns `book_order`; printing never writes it. An order `placed` without payment never prints.
-- Lulu fetches the files from presigned S3 URLs, so `S3_PUBLIC_ENDPOINT` must be reachable from the internet.
+- Lulu fetches the files from presigned S3 URLs, so `S3_PUBLIC_ENDPOINT` must be reachable from the internet. The
+  post-deploy check fetches `/api/health`'s presigned `storageProbe` (written by the worker at start) the same way.
+- Lulu production and a live Stripe account go together: with `LULU_ENV=production` and Stripe not live (or the
+  reverse), the web app and the worker refuse to start (`LiveTogether`, `packages/core/src/payments.ts`).
 - Saddle stitch takes at most 48 interior pages; `printIssues` refuses longer books, and payment should check it
   before charging.

@@ -246,6 +246,33 @@ export const PaymentsLayer = Layer.effect(
   }),
 );
 
+const readFlag = (name: string, fallback: string) => Config.String(name).pipe(Config.withDefault(fallback));
+
+/**
+ * Stripe and Lulu go live together. A live Stripe account with Lulu's sandbox takes real money for books that print
+ * only in the sandbox; Lulu production with a Stripe sandbox prints real books, billed to us, for test payments. So
+ * the web app and the worker refuse to start with exactly one of them live: Stripe is live with
+ * `PAYMENT_PROVIDER=stripe` and `STRIPE_LIVE=enabled`, Lulu with `PRINT_PROVIDER=lulu` and `LULU_ENV=production`.
+ * It reads only these flags, so the worker, which has no Stripe secrets, checks too.
+ */
+export const LiveTogether = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const stripeLive =
+      (yield* readFlag("PAYMENT_PROVIDER", "none")) === "stripe" &&
+      (yield* readFlag("STRIPE_LIVE", "disabled")) === "enabled";
+    const luluLive =
+      (yield* readFlag("PRINT_PROVIDER", "off")) === "lulu" &&
+      (yield* readFlag("LULU_ENV", "sandbox")) === "production";
+    if (stripeLive !== luluLive)
+      return yield* Effect.die(
+        new Error(
+          `${stripeLive ? "Stripe" : "Lulu"} is live but ${stripeLive ? "Lulu" : "Stripe"} isn't: set STRIPE_LIVE=enabled ` +
+            `and LULU_ENV=production together, or neither (README "Switching to a live Stripe account")`,
+        ),
+      );
+  }),
+);
+
 /**
  * Opens (or reopens) Checkout for a draft's order (D64) and answers its URL, or null when nothing is left to pay.
  * The first click makes the order row, `awaiting_payment`; the book stays a draft until the payment settles. An order

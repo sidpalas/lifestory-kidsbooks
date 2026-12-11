@@ -7,7 +7,7 @@ import { Generations } from "./generations.ts";
 import { FakeImageProvider } from "./image-provider.ts";
 import { Jobs } from "./jobs.ts";
 import { Mailer } from "./mailer.ts";
-import { PaymentsLayer } from "./payments.ts";
+import { LiveTogether, PaymentsLayer } from "./payments.ts";
 import { FakePhotoCheck, OpenAIPhotoCheck } from "./photo-check.ts";
 import { FakePrintProvider, NoPrintProvider } from "./printing.ts";
 import { LuluPrintProvider } from "./providers/lulu.ts";
@@ -43,10 +43,10 @@ const PrintProviderLayer = Layer.unwrap(
 );
 
 /**
- * Every server-side service, wired once. The web server and the worker each
- * build one ManagedRuntime from this layer and run all their Effects through it.
+ * The services every task needs. The worker builds its ManagedRuntime from this layer: no task takes payments, so it
+ * reads no Stripe settings (apps/worker checks at compile time that every task's requirements are here).
  */
-export const ServerLayer = ImageProviderLayer.pipe(
+export const WorkerLayer = ImageProviderLayer.pipe(
   Layer.provideMerge(
     Layer.mergeAll(
       Auth.layer,
@@ -55,13 +55,23 @@ export const ServerLayer = ImageProviderLayer.pipe(
       Generations.layer,
       PhotoCheckLayer,
       PrintProviderLayer,
-      PaymentsLayer,
+      LiveTogether,
     ),
   ),
   Layer.provideMerge(Mailer.layer),
   Layer.provideMerge(Database.layer),
   Layer.provideMerge(AppConfig.layer),
 );
+
+export type WorkerServices = Layer.Success<typeof WorkerLayer>;
+
+export const makeWorkerRuntime = () => ManagedRuntime.make(WorkerLayer);
+
+/**
+ * Every server-side service, wired once. The web server (and the command-line scripts) build one ManagedRuntime from
+ * this layer and run all their Effects through it.
+ */
+export const ServerLayer = Layer.merge(WorkerLayer, PaymentsLayer);
 
 export type ServerServices = Layer.Success<typeof ServerLayer>;
 

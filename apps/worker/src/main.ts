@@ -5,21 +5,30 @@ import {
   forgetWorker,
   HEARTBEAT_INTERVAL_MS,
   Jobs,
-  makeServerRuntime,
+  makeWorkerRuntime,
   ObjectStorage,
-  type ServerServices,
+  STORAGE_PROBE,
   sweepStorage,
   type TaskDefinition,
   tasks,
+  type WorkerServices,
 } from "@lifestory/core";
 import { Effect, Schema } from "effect";
 
-const runtime = makeServerRuntime();
+const runtime = makeWorkerRuntime();
 const { client } = await runtime.runPromise(Jobs.use(Effect.succeed));
-await runtime.runPromise(ObjectStorage.use((storage) => storage.ensureBucket));
+await runtime.runPromise(
+  ObjectStorage.use((storage) =>
+    storage.ensureBucket.pipe(
+      Effect.andThen(storage.put(STORAGE_PROBE.key, new TextEncoder().encode(STORAGE_PROBE.body), "text/plain")),
+    ),
+  ),
+);
 
-// Each task's params and requirements differ; the loop only needs that the runtime provides them all.
-for (const task of tasks as ReadonlyArray<TaskDefinition<any, unknown, unknown, ServerServices>>) {
+// Each task's params and requirements differ; the loop only needs that the runtime provides them all, which this
+// typed binding checks: a task that needs a service the worker lacks (payments) doesn't compile.
+const workerTasks: ReadonlyArray<TaskDefinition<any, unknown, unknown, WorkerServices>> = tasks;
+for (const task of workerTasks) {
   const decode = Schema.decodeUnknownEffect(task.params);
   client.registerTask({ name: task.name, queue: Jobs.queue }, (params, ctx) =>
     runtime.runPromise(decode(params).pipe(Effect.flatMap((decoded) => task.run(decoded, ctx)))),

@@ -24,6 +24,12 @@ export interface ListedObject {
   readonly lastModified: Date;
 }
 
+/**
+ * One small object the worker writes at start. /api/health presigns it, and the post-deploy check fetches it from
+ * outside, as the printer fetches print files: it fails when `S3_PUBLIC_ENDPOINT` isn't reachable from the internet.
+ */
+export const STORAGE_PROBE = { key: "system/storage-probe.txt", body: "lifestory storage probe\n" } as const;
+
 const fail = (operation: string, key: string) => (cause: unknown) =>
   new StorageError({ operation, key, message: cause instanceof Error ? cause.message : String(cause) });
 

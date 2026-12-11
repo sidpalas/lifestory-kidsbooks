@@ -310,8 +310,8 @@ are made by hand in Stripe's dashboard (Sid, 2026-12-10); the app refunds by its
 already paid.
 
 Production runs a **Stripe sandbox** (Sid, 2026-12-11): test cards only (4242 4242 4242 4242, any future date and
-CVC), nothing is charged. Its key and webhook signing secret are Railway variables on `web` (the worker references
-them); the price and shipping rate IDs are in `.railway/railway.ts`. The sandbox key is also the Amp project secret
+CVC), nothing is charged. Its key and webhook signing secret are Railway variables on `web` only (the worker never
+calls Stripe); the price and shipping rate IDs are in `.railway/railway.ts`. The sandbox key is also the Amp project secret
 `STRIPE_SECRET_KEY`.
 
 Locally, either:
@@ -339,12 +339,14 @@ Real charges start here, so do it only when Sid asks, and in this order:
    It prints the four IDs and writes the endpoint's signing secret to `/tmp/whsec`.
 3. **Set the secrets on Railway** without deploying, then delete the file:
    `railway variables --service web --skip-deploys --set "STRIPE_SECRET_KEY=sk_live_..." --set "STRIPE_WEBHOOK_SECRET=$(cat /tmp/whsec)"`.
-4. **In `.railway/railway.ts`**, replace the four sandbox IDs with the live ones and add `STRIPE_LIVE: "enabled"` to
-   `web` (and `STRIPE_LIVE: web.env.STRIPE_LIVE` to the worker). `railway config plan`, then `railway config apply`.
+4. **In `.railway/railway.ts`**, replace the four sandbox IDs with the live ones, and in the same change set
+   `STRIPE_LIVE: "enabled"` and `LULU_ENV: "production"` on `web` (the worker references both), with Lulu's production
+   keys set like step 3 (README "Printing"). Stripe and Lulu go live together: with only one of them live, the web app
+   and the worker refuse to start (`LiveTogether` in `packages/core/src/payments.ts`). `railway config plan`, then
+   `railway config apply`.
 5. **Check it**: `mise run deploy:check`, then one real purchase with a real card on the agent family (D38), refunded
    from the dashboard. Confirm the order is `paid` with the address, and that printing waits for approval.
-6. **Afterwards**: Lulu should move to production at the same time (`LULU_ENV=production`, README "Printing"), or
-   paid books print only in Lulu's sandbox. Remove the sandbox webhook endpoint from the sandbox if it's no longer
-   wanted, and replace the Amp project secret `STRIPE_SECRET_KEY` only if agents should test against live.
+6. **Afterwards**: register the print webhook in Lulu's production developer portal. Remove the Stripe sandbox's
+   webhook endpoint if it's no longer wanted, and replace the Amp project secret `STRIPE_SECRET_KEY` only if agents should test against live.
 
 To go back to the sandbox, reverse steps 3–4 with the sandbox key, the sandbox endpoint's secret and the IDs above.

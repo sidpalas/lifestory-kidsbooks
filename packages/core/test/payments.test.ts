@@ -2,7 +2,7 @@ import { ConfigProvider, Effect, Exit, Layer } from "effect";
 import { Stripe } from "stripe";
 import { describe, expect, it } from "vitest";
 
-import { makeStripeCheckout, Payments, PaymentsLayer } from "../src/payments.ts";
+import { LiveTogether, makeStripeCheckout, Payments, PaymentsLayer } from "../src/payments.ts";
 
 const payments = (env: Record<string, string>) =>
   Effect.runPromiseExit(
@@ -28,6 +28,31 @@ describe("PaymentsLayer", () => {
     expect(Exit.isSuccess(test) && test.value.checkout).not.toBeNull();
     const live = { PAYMENT_PROVIDER: "stripe", STRIPE_SECRET_KEY: "sk_live_abc", STRIPE_LIVE: "enabled", ...stripeEnv };
     expect(Exit.isSuccess(await payments(live))).toBe(true);
+  });
+});
+
+const starts = async (env: Record<string, string>) =>
+  Exit.isSuccess(
+    await Effect.runPromiseExit(
+      Layer.build(LiveTogether.pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env))))).pipe(
+        Effect.scoped,
+      ),
+    ),
+  );
+
+describe("LiveTogether", () => {
+  const stripe = { PAYMENT_PROVIDER: "stripe", STRIPE_LIVE: "enabled" };
+  const lulu = { PRINT_PROVIDER: "lulu", LULU_ENV: "production" };
+
+  it("refuses exactly one of Stripe and Lulu live, whichever it is", async () => {
+    expect(await starts({})).toBe(true);
+    expect(await starts({ ...stripe, ...lulu })).toBe(true);
+    expect(await starts({ ...stripe, PRINT_PROVIDER: "lulu" })).toBe(false);
+    expect(await starts({ ...stripe, PRINT_PROVIDER: "fake", LULU_ENV: "production" })).toBe(false);
+    expect(await starts({ ...lulu, PAYMENT_PROVIDER: "stripe" })).toBe(false);
+    expect(await starts({ ...lulu, STRIPE_LIVE: "enabled" })).toBe(false);
+    // The worker's environment: the flags without Stripe's secrets.
+    expect(await starts({ PAYMENT_PROVIDER: "stripe", STRIPE_LIVE: "disabled", PRINT_PROVIDER: "lulu" })).toBe(true);
   });
 });
 
