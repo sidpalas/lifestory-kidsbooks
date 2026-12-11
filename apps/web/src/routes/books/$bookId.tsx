@@ -23,10 +23,14 @@ import { confirmDeleteBook } from "~/components/family-library";
 import { draftOf, PersonChooser, personOf, takenBy } from "~/components/make-book";
 import { Button } from "~/components/ui/button";
 import { BookResult, EditBookResult, getBookFn, saveTextEditFn, setBookCastFn } from "~/server/books";
+import { settleCheckoutFn } from "~/server/photo-books";
 
 export const Route = createFileRoute("/books/$bookId")({
   ssr: false,
-  validateSearch: Schema.toStandardSchemaV1(Schema.Struct({ page: Schema.optional(Schema.String) })),
+  validateSearch: Schema.toStandardSchemaV1(
+    // `checkout`: Stripe Checkout sends the parent back with its session (D64).
+    Schema.Struct({ page: Schema.optional(Schema.String), checkout: Schema.optional(Schema.String) }),
+  ),
   loader: async ({ params }) => {
     try {
       return unwrapResult(BookResult)(await getBookFn({ data: { bookId: params.bookId } }));
@@ -44,9 +48,17 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 function BookEditor() {
   const { view, canEdit, people } = Route.useLoaderData();
-  const { page: selected } = Route.useSearch();
+  const { page: selected, checkout } = Route.useSearch();
   const router = useRouter();
   const navigate = Route.useNavigate();
+  // Back from Checkout (D64): settle the payment now instead of waiting for Stripe's webhook, then drop the session.
+  useEffect(() => {
+    if (!checkout) return;
+    void settleCheckoutFn({ data: { sessionId: checkout } })
+      .catch(() => undefined)
+      .then(() => navigate({ search: (search) => ({ ...search, checkout: undefined }), replace: true }))
+      .then(() => router.invalidate());
+  }, [checkout, navigate, router]);
   const [error, setError] = useState<string | null>(null);
   /** Paragraphs of the shown page whose frame their text runs past, with this family's names and edits. */
   const [overflowing, setOverflowing] = useState<ReadonlyArray<number>>([]);

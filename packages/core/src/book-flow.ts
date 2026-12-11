@@ -10,6 +10,7 @@ import { composePage, pageText, resolveText } from "./book-format/index.ts";
 import { bookFlow, bookProofContent, loadBook, syncBookPeople } from "./books.ts";
 import { AppConfig } from "./config.ts";
 import {
+  type BookFormat,
   consentStatements,
   LookChoices,
   MAX_PAGE_CHANGES,
@@ -28,7 +29,9 @@ import { requireFamilyAccess } from "./families.ts";
 import { figureRules } from "./figure.ts";
 import { Jobs } from "./jobs.ts";
 import { Mailer } from "./mailer.ts";
+import { Payments, startCheckout } from "./payments.ts";
 import { releaseUpload, reserveUpload } from "./photo-uploads.ts";
+import { printIssues } from "./printing.ts";
 import { proofPageText, sameProofContent } from "./proofs.ts";
 import { ObjectStorage } from "./storage.ts";
 import {
@@ -45,7 +48,7 @@ import {
 export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-/** The order's price (D57): none yet; payment is settled by hand while the app is invite-only. */
+/** The order's price without a payment provider (D57): settled by hand while the app is invite-only. */
 const ORDER_PRICE = { priceCents: 0, currency: "USD" } as const;
 
 const editableBook = Effect.fn("bookFlow.editable")(function* (userId: string, bookId: string) {
@@ -374,12 +377,30 @@ export const drawSheet = Effect.fn("bookFlow.drawSheet")(function* (
   return { draw };
 });
 
-/** "Make my book" (D57): the order. Every sheet must be drawn; the order row records the price as shown. */
-export const orderBook = Effect.fn("bookFlow.order")(function* (userId: string, bookId: string) {
+/**
+ * "Make my book" (D57): the order. Every sheet must be drawn; the order row records the price as shown. With a payment
+ * provider (D64) it answers Checkout's URL instead, and the book is ordered once the payment settles
+ * (`settleCheckout`).
+ */
+export const orderBook = Effect.fn("bookFlow.order")(function* (
+  userId: string,
+  bookId: string,
+  format: BookFormat = "paperback",
+) {
   const book = yield* editableBook(userId, bookId);
-  if (book.status !== "draft") return { ordered: false };
+  if (book.status !== "draft") return { ordered: false, checkoutUrl: null };
   if (book.likenessStatus !== "ready")
     return yield* new InvalidInput({ message: "Wait for the characters to be drawn first." });
+  const { checkout } = yield* Payments;
+  // Nobody pays for a book we can't print (D63): its size, pages and format must be ones the printer takes.
+  const issues = checkout ? printIssues(book.manifest.trim, book.manifest.pages.length, format) : [];
+  if (issues.length > 0)
+    return yield* new InvalidInput({ message: `We can't print this book yet: ${issues.join("; ")}.` });
+  if (checkout)
+    return {
+      ordered: false,
+      checkoutUrl: yield* startCheckout(checkout, { userId, bookId, title: book.title, format }),
+    };
   const ordered = yield* Database.query((db) =>
     db.transaction(async (tx) => {
       const [moved] = await tx
@@ -399,7 +420,7 @@ export const orderBook = Effect.fn("bookFlow.order")(function* (userId: string, 
     yield* syncBookPeople(bookId, { ordered: true });
     yield* Jobs.use((jobs) => jobs.spawn(makeBook, { bookId }, { idempotencyKey: `book.make:${bookId}` }));
   }
-  return { ordered };
+  return { ordered, checkoutUrl: null };
 });
 
 /**

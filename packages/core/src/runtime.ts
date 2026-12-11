@@ -7,6 +7,7 @@ import { Generations } from "./generations.ts";
 import { FakeImageProvider } from "./image-provider.ts";
 import { Jobs } from "./jobs.ts";
 import { Mailer } from "./mailer.ts";
+import { PaymentsLayer } from "./payments.ts";
 import { FakePhotoCheck, OpenAIPhotoCheck } from "./photo-check.ts";
 import { FakePrintProvider, NoPrintProvider } from "./printing.ts";
 import { LuluPrintProvider } from "./providers/lulu.ts";
@@ -47,7 +48,15 @@ const PrintProviderLayer = Layer.unwrap(
  */
 export const ServerLayer = ImageProviderLayer.pipe(
   Layer.provideMerge(
-    Layer.mergeAll(Auth.layer, Jobs.layer, ObjectStorage.layer, Generations.layer, PhotoCheckLayer, PrintProviderLayer),
+    Layer.mergeAll(
+      Auth.layer,
+      Jobs.layer,
+      ObjectStorage.layer,
+      Generations.layer,
+      PhotoCheckLayer,
+      PrintProviderLayer,
+      PaymentsLayer,
+    ),
   ),
   Layer.provideMerge(Mailer.layer),
   Layer.provideMerge(Database.layer),

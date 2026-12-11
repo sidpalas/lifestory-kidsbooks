@@ -34,6 +34,7 @@ import { Route as FamilyStoriesIndexRouteImport } from './routes/_family/stories
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiFilesSplatRouteImport } from './routes/api/files/$'
 import { Route as ApiPrintWebhookRouteImport } from './routes/api/print.webhook'
+import { Route as ApiStripeWebhookRouteImport } from './routes/api/stripe.webhook'
 import { Route as PrintProofsProofIdRouteImport } from './routes/print/proofs.$proofId'
 import { Route as ApiBooksBookIdPhotosRouteImport } from './routes/api/books.$bookId.photos'
 import { Route as ApiAuthoringStoriesStoryIdAssetsRouteImport } from './routes/api/authoring/stories.$storyId.assets'
@@ -162,6 +163,11 @@ const ApiPrintWebhookRoute = ApiPrintWebhookRouteImport.update({
   path: '/api/print/webhook',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiStripeWebhookRoute = ApiStripeWebhookRouteImport.update({
+  id: '/api/stripe/webhook',
+  path: '/api/stripe/webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PrintProofsProofIdRoute = PrintProofsProofIdRouteImport.update({
   id: '/print/proofs/$proofId',
   path: '/print/proofs/$proofId',
@@ -202,6 +208,7 @@ export interface FileRoutesByFullPath {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/files/$': typeof ApiFilesSplatRoute
   '/api/print/webhook': typeof ApiPrintWebhookRoute
+  '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/print/proofs/$proofId': typeof PrintProofsProofIdRoute
   '/books/': typeof FamilyBooksIndexRoute
   '/stories/': typeof FamilyStoriesIndexRoute
@@ -231,6 +238,7 @@ export interface FileRoutesByTo {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/files/$': typeof ApiFilesSplatRoute
   '/api/print/webhook': typeof ApiPrintWebhookRoute
+  '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/print/proofs/$proofId': typeof PrintProofsProofIdRoute
   '/books': typeof FamilyBooksIndexRoute
   '/stories': typeof FamilyStoriesIndexRoute
@@ -262,6 +270,7 @@ export interface FileRoutesById {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/files/$': typeof ApiFilesSplatRoute
   '/api/print/webhook': typeof ApiPrintWebhookRoute
+  '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/print/proofs/$proofId': typeof PrintProofsProofIdRoute
   '/_family/books/': typeof FamilyBooksIndexRoute
   '/_family/stories/': typeof FamilyStoriesIndexRoute
@@ -293,6 +302,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/files/$'
     | '/api/print/webhook'
+    | '/api/stripe/webhook'
     | '/print/proofs/$proofId'
     | '/books/'
     | '/stories/'
@@ -322,6 +332,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/files/$'
     | '/api/print/webhook'
+    | '/api/stripe/webhook'
     | '/print/proofs/$proofId'
     | '/books'
     | '/stories'
@@ -352,6 +363,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/files/$'
     | '/api/print/webhook'
+    | '/api/stripe/webhook'
     | '/print/proofs/$proofId'
     | '/_family/books/'
     | '/_family/stories/'
@@ -380,6 +392,7 @@ export interface RootRouteChildren {
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiFilesSplatRoute: typeof ApiFilesSplatRoute
   ApiPrintWebhookRoute: typeof ApiPrintWebhookRoute
+  ApiStripeWebhookRoute: typeof ApiStripeWebhookRoute
   PrintProofsProofIdRoute: typeof PrintProofsProofIdRoute
   ApiBooksBookIdPhotosRoute: typeof ApiBooksBookIdPhotosRoute
   ApiAuthoringStoriesStoryIdAssetsRoute: typeof ApiAuthoringStoriesStoryIdAssetsRoute
@@ -562,6 +575,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPrintWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/stripe/webhook': {
+      id: '/api/stripe/webhook'
+      path: '/api/stripe/webhook'
+      fullPath: '/api/stripe/webhook'
+      preLoaderRoute: typeof ApiStripeWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/print/proofs/$proofId': {
       id: '/print/proofs/$proofId'
       path: '/print/proofs/$proofId'
@@ -626,6 +646,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiFilesSplatRoute: ApiFilesSplatRoute,
   ApiPrintWebhookRoute: ApiPrintWebhookRoute,
+  ApiStripeWebhookRoute: ApiStripeWebhookRoute,
   PrintProofsProofIdRoute: PrintProofsProofIdRoute,
   ApiBooksBookIdPhotosRoute: ApiBooksBookIdPhotosRoute,
   ApiAuthoringStoriesStoryIdAssetsRoute: ApiAuthoringStoriesStoryIdAssetsRoute,

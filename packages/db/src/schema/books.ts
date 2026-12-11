@@ -197,7 +197,11 @@ export const bookPageArt = pgTable(
   (t) => [primaryKey({ columns: [t.bookId, t.pageId, t.version, t.figure] })],
 );
 
-/** "Make my book" (D57): the order, with the price as shown. No payment provider yet; paid by hand while invite-only. */
+/**
+ * "Make my book" (D57): the order, with the price as shown. Status `placed` when payment is settled by hand
+ * (`PAYMENT_PROVIDER=none`); with Stripe (D64) `awaiting_payment` while Checkout is open, then `paid`. Print states
+ * live in the printing tables, never here.
+ */
 export const bookOrder = pgTable("book_order", {
   id: text("id").primaryKey(),
   bookId: text("book_id")
@@ -205,9 +209,23 @@ export const bookOrder = pgTable("book_order", {
     .unique()
     .references(() => book.id, { onDelete: "cascade" }),
   placedBy: text("placed_by").references(() => user.id, { onDelete: "set null" }),
+  /** The book's price when ordered; once paid through Checkout, what was charged, faster shipping included. */
   priceCents: integer("price_cents").notNull(),
   currency: text("currency").notNull(),
   status: text("status").notNull().default("placed"),
+  /** What to print (D64): `paperback` or `hardcover`; the printing code picks the product for it. */
+  format: text("format").notNull().default("paperback"),
+  /** `standard` (in the price) or `faster` (paid extra), once paid; null on an order settled by hand. */
+  shippingSpeed: text("shipping_speed"),
+  /** The order's one Checkout session that may still be paid, then the one that paid it. */
+  checkoutSessionId: text("checkout_session_id").unique(),
+  /** Counts Checkout sessions opened for the order; the Stripe idempotency key of the next one. */
+  checkoutAttempt: integer("checkout_attempt").notNull().default(0),
+  paymentIntentId: text("payment_intent_id"),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
+  payerEmail: text("payer_email"),
+  /** Where to ship it, as Checkout collected it (`ShippingAddress` in packages/core/src/payments.ts). */
+  shippingAddress: jsonb("shipping_address"),
   ...timestamps,
 });
 

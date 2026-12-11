@@ -2,6 +2,7 @@
 // when the parent asks (three drawings each: the first, then notes or new photos), "Make my book", then page changes and sending the book for review. Everything here reads
 // `view.flow`; while something is being checked or drawn, the page reloads its data every two seconds.
 import {
+  type BookFormat,
   type BookView,
   consentStatements,
   type DataRetention,
@@ -18,6 +19,7 @@ import {
   unwrapResult,
 } from "@lifestory/core/contracts";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { Exit, Schema } from "effect";
 import { CameraIcon } from "lucide-react";
 import { type ChangeEvent, useCallback, useEffect, useState } from "react";
 
@@ -39,6 +41,7 @@ import {
   choosePageVersionFn,
   drawSheetFn,
   FlowStepResult,
+  OrderBookResult,
   orderBookFn,
   recordConsentFn,
   setLookFn,
@@ -96,6 +99,13 @@ function useStep() {
   };
   return { error, pending, run };
 }
+
+const formatLabels: Record<BookFormat, string> = { paperback: "Paperback", hardcover: "Hardcover" };
+const money = (cents: number, currency: string) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 100);
+
+/** `{ ok: true }` as a step answers it, for a step that has already read its own result. */
+const FLOW_OK = Schema.encodeSync(FlowStepResult)(Exit.succeed({ ok: true }));
 
 function Alert({ text }: { text: string | null }) {
   return text ? (
@@ -695,6 +705,15 @@ function PhotoReviewNote({ view, canEdit }: { view: BookView; canEdit: boolean }
 function PreviewStep({ view }: { view: BookView }) {
   const { flow, manifest } = view;
   const order = useStep();
+  // With payment on (D64) the order answers Checkout's URL; the book is ordered once the payment settles.
+  const [format, setFormat] = useState<BookFormat>("paperback");
+  const placeOrder = () =>
+    order.run(async () => {
+      const result = await orderBookFn({ data: { bookId: view.book.id, ...(flow.formats.length ? { format } : {}) } });
+      const { checkoutUrl } = unwrapResult(OrderBookResult)(result as never);
+      if (checkoutUrl) window.location.assign(checkoutUrl);
+      return FLOW_OK;
+    });
   if (!flow.likenesses.some((likeness) => likeness.checkStatus === "passed" || likeness.sheetKey)) return null;
   const ready = flow.likenessStatus === "ready";
   return (
@@ -719,15 +738,32 @@ function PreviewStep({ view }: { view: BookView }) {
       )}
       {ready && (
         <>
-          <Button
-            className="w-fit"
-            disabled={order.pending}
-            onClick={() => order.run(() => orderBookFn({ data: { bookId: view.book.id } }))}
-          >
+          {flow.formats.length > 0 && (
+            <fieldset className="flex flex-col gap-2 text-sm">
+              <legend className="mb-1 font-medium">Your printed book</legend>
+              {flow.formats.map((option) => (
+                <label key={option.format} className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="book-format"
+                    value={option.format}
+                    checked={format === option.format}
+                    onChange={() => setFormat(option.format)}
+                  />
+                  {formatLabels[option.format]}: {money(option.priceCents, option.currency)}
+                </label>
+              ))}
+            </fieldset>
+          )}
+          <Button className="w-fit" disabled={order.pending} onClick={placeOrder}>
             Make my book
           </Button>
           <p className="text-xs text-muted-foreground">
-            "Make my book" places your order: we draw every page from these characters and delete the photos
+            "Make my book" places your order
+            {flow.formats.length > 0
+              ? ", once you've paid for it on the next page. Standard US shipping is included; faster costs extra"
+              : ""}
+            : we draw every page from these characters and delete the photos
             {flow.photoReview ? " once our team has reviewed the book" : ""}. You can then change up to{" "}
             {MAX_PAGE_CHANGES} pages. <Policies />
           </p>

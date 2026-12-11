@@ -61,6 +61,18 @@ export default defineRailway(() => {
       LULU_CLIENT_KEY: preserve(),
       LULU_CLIENT_SECRET: preserve(),
       LULU_CONTACT_EMAIL: preserve(),
+      // "Make my book" takes payment with Stripe Checkout (D64). A Stripe sandbox for now (Sid, 2026-12-11): test cards
+      // only, nothing is charged; README "Payments (Stripe)" has the switch to a live account. Set once with
+      // `railway variables --service web --set STRIPE_SECRET_KEY=... --skip-deploys` (and STRIPE_WEBHOOK_SECRET, the
+      // signing secret of the endpoint https://lifestory.devopsdirective.com/api/stripe/webhook); never in this file.
+      // The price and shipping rate IDs below are the sandbox's (`mise run stripe:setup`).
+      PAYMENT_PROVIDER: "stripe",
+      STRIPE_SECRET_KEY: preserve(),
+      STRIPE_WEBHOOK_SECRET: preserve(),
+      STRIPE_PRICE_PAPERBACK: "price_1UlKmBA97zXJp17tlk4eDSmi",
+      STRIPE_PRICE_HARDCOVER: "price_1UlKmBA97zXJp17tvNJyKeLs",
+      STRIPE_SHIPPING_RATE_STANDARD: "shr_1UlKmBA97zXJp17tl0HDYGrR",
+      STRIPE_SHIPPING_RATE_FASTER: "shr_1UlKmBA97zXJp17tiThaIvNy",
     },
   });
 
@@ -77,6 +89,14 @@ export default defineRailway(() => {
       LULU_CLIENT_KEY: web.env.LULU_CLIENT_KEY,
       LULU_CLIENT_SECRET: web.env.LULU_CLIENT_SECRET,
       LULU_CONTACT_EMAIL: web.env.LULU_CONTACT_EMAIL,
+      // Every process builds the same services (runtime.ts), so the worker reads payment settings too.
+      PAYMENT_PROVIDER: web.env.PAYMENT_PROVIDER,
+      STRIPE_SECRET_KEY: web.env.STRIPE_SECRET_KEY,
+      STRIPE_WEBHOOK_SECRET: web.env.STRIPE_WEBHOOK_SECRET,
+      STRIPE_PRICE_PAPERBACK: web.env.STRIPE_PRICE_PAPERBACK,
+      STRIPE_PRICE_HARDCOVER: web.env.STRIPE_PRICE_HARDCOVER,
+      STRIPE_SHIPPING_RATE_STANDARD: web.env.STRIPE_SHIPPING_RATE_STANDARD,
+      STRIPE_SHIPPING_RATE_FASTER: web.env.STRIPE_SHIPPING_RATE_FASTER,
       // Headless Chromium on the worker opens the web app's print page for PDF proofs (D27), over the private network.
       PRINT_APP_URL: "http://${{web.RAILWAY_PRIVATE_DOMAIN}}:${{web.PORT}}",
     },

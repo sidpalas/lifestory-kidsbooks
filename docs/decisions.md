@@ -630,6 +630,63 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
 - **Reopen if:** several operators need stories hidden from each other, authors need private test stories of their
   own, or existing books of a story made operator-only should stop drawing.
 
+### D64. Payment at "Make my book" through Stripe Checkout: two formats, standard shipping included — Decided (Sid, 2026-12-10)
+
+- **Asked (Sid, 2026-12-10):** wire up Stripe, validated with Vercel's emulator; a separate thread does printing.
+- **Where it plugs in (D57's "payment arrives"):** "Make my book" opens Stripe Checkout instead of ordering at once.
+  The order row is made `awaiting_payment` and the book stays a draft. Paying is what orders the book: `settleCheckout` marks
+  the order `paid` (with the payer's email and the shipping address and phone Checkout collected), moves the book to
+  `ordered`, syncs its people (D61) and spawns `book.make`, the same steps the order takes without payment. Page
+  changes, the parent's proof approval and the operator's review (D57) are unchanged; printing waits for both
+  `paid` and the operator's approval, in `print_order` (D63), keyed by `book_order_id` (print states never
+  go in `book_order.status`). Settling calls `startPrinting(orderId, "paid")`, and approval calls it too; whichever
+  comes last sends the book. With payment on, "Make my book" refuses a book `printIssues` says can't print, so nobody
+  pays for one; with payment off it doesn't, as before.
+- **No double charge or double make:** an order has one Checkout session that may still be paid: a second click
+  reuses it, and of two created at once only the one stored on the order survives (the other is expired). Sessions
+  are created with the Stripe idempotency key `checkout:<orderId>:<attempt>` and expire after an hour. Settling
+  re-reads the session from Stripe (a webhook body only names it), locks the order row, and is safe to repeat: the
+  signed webhook (`/api/stripe/webhook`) and the parent's return to the book both run it, and `book.make` is
+  spawned with its usual per-book idempotency key. A payment for an order already paid, or for one that's gone, is
+  refunded in full (idempotency key `refund:<sessionId>`) and logged. The 24 h draft sweep skips a draft whose
+  Checkout was opened in the last 2 hours.
+- **Formats and shipping (Sid, 2026-12-10):** the parent picks a stapled paperback or a hardcover before Checkout,
+  US$39 and US$49 (Sid, 2026-12-10; the emulator's prices, the real ones are Stripe Prices). Lulu's base prices differ
+  by US$6.61 at any page count (US$10.98 casewrap against US$4.37 saddle stitch, the same US$0.2148 a page); Sid chose
+  US$49 over the US$46 that would only pass that on, so a hardcover earns a little more. Standard US
+  shipping (Lulu's MAIL, about US$5.69) is in the price; Checkout offers faster shipping (Lulu's GROUND_HD, about
+  US$9 more) as a paid Shipping Rate, about US$10. The order records `format` and `shipping_speed` (`standard` or
+  `faster`) from the session that paid, and `price_cents` becomes what was charged. A parent who opens Checkout as
+  one format and comes back for the other gets a new session; the first is expired.
+- **Margin at those prices (estimates, 2026-12-10):** Stripe 2.9% + US$0.30, Lulu's US$0.75 order fee and MAIL, and
+  a worst-case drawing cost of about US$3.85 (figures at US$0.048–0.055 measured on 2026-11-25 with the expressions
+  image, not D56's US$0.036): a 24-page paperback clears about US$17.75 and a 24-page hardcover about US$20.85; before
+  sales tax, refusals, chargebacks and review time. Lulu's hardcover needs at least 24 interior pages, so today's 3–6
+  page stories print only as paperbacks. The hardcover option is shown only when the printing code's `printIssues(trim, pageCount,
+  "hardcover")` finds nothing; today it always finds something (too few pages, and no hardcover cover wrap yet), so the
+  US$49 hardcover isn't sold until both exist.
+- **Production runs a Stripe sandbox (Sid, 2026-12-11):** `PAYMENT_PROVIDER=stripe` with a test key, so families'
+  orders go through Checkout with test cards and nothing is charged; the switch to a live account is README
+  "Payments (Stripe)". Tested end to end on the sandbox (2026-12-11): a US$39 paperback with faster shipping charged
+  US$49 once, the order kept the address and phone, the book was drawn, reviewed and approved, and one print job went
+  to the fake printer on GROUND_HD.
+- **Off by default:** `PAYMENT_PROVIDER=none` keeps D57's order at price 0, settled by hand, and is what production
+  runs. `PAYMENT_PROVIDER=stripe` reads each format's price from its Stripe Price (`STRIPE_PRICE_PAPERBACK`,
+  `STRIPE_PRICE_HARDCOVER`), and the shipping speeds from `STRIPE_SHIPPING_RATE_STANDARD` and `_FASTER`, so they change in
+  Stripe and the order snapshots them, and refuses a live key unless `STRIPE_LIVE=enabled`.
+- **Validated with Vercel's emulator** (`emulate` 0.15.0, `mise run dev:stripe`): Checkout sessions, the hosted page,
+  signed `checkout.session.completed` webhooks. It doesn't model shipping rates, address or phone collection, customer details,
+  payment intents, refunds, idempotency keys or delayed payment methods, so those need Stripe's test mode
+  (`stripe listen`) before going live.
+- **Refunds (Sid, 2026-12-10):** by hand from Stripe's dashboard to start, including for a book the operator
+  refuses; the app never refunds on a decision. It refunds by itself only a payment that has nothing to pay for (a
+  second payment for an order already paid, or one for an order that's gone).
+- **Charged at the order** (as built; Sid weighed holding the card until approval, 2026-12-10): a card authorization
+  lasts 7 days from "Make my book", shorter than page changes plus review can take.
+- **Open:** whether a paid order should raise D59's upload cap; Stripe Tax; updating the terms before a live account.
+- **Reopen if:** shipping must be quoted per address, another country is added, or reviews reliably finish within a
+  week (then holding the card until approval fits).
+
 ### D62. Likeness: three photos, a likeness level per story, "Draw again", two versions per page change — Decided (Sid, 2026-11-30)
 
 - **Evidence (likeness experiment, thread T-01a22cc0-f10a-7597-97fa-463812c28de7; plan and research artifacts

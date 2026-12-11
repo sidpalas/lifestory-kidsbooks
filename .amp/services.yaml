@@ -12,3 +12,6 @@ services:
       description: Signs you in as the seeded parent (parent@lifestory.dev).
   worker:
     command: mise run dev:worker
+  stripe:
+    command: mise run dev:stripe
+    port: 4010

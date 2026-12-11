@@ -1,5 +1,5 @@
 import { schema } from "@lifestory/db";
-import { and, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, isNull, lt, notExists } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
 import { Database } from "../database.ts";
@@ -12,6 +12,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const PROOF_TTL_MS = 30 * DAY_MS;
 /** How long a book that was never ordered stays, with its photos and sheets (D57). */
 export const DRAFT_TTL_MS = DAY_MS;
+/** How long after its last Checkout a draft is kept past its TTL: longer than a session stays payable (1 h). */
+const CHECKOUT_GRACE_MS = 2 * 60 * 60 * 1000;
 /** How long an opted-in book keeps its photos for review after the order, at most (D56). */
 export const REVIEW_PHOTO_TTL_MS = 30 * DAY_MS;
 
@@ -92,11 +94,27 @@ export const sweepStorage = defineTask({
             .delete(schema.proof)
             .where(and(isNull(schema.proof.approvedAt), lt(schema.proof.createdAt, new Date(now - PROOF_TTL_MS)))),
         );
-        // A draft never ordered goes whole after 24 h (D57); its files follow below, as a missing book's.
+        // A draft never ordered goes whole after 24 h (D57); its files follow below, as a missing book's. Not while
+        // its Checkout may still be paid (D64: sessions expire after an hour), so no payment lands on a deleted book.
         yield* Database.query((db) =>
-          db
-            .delete(schema.book)
-            .where(and(eq(schema.book.status, "draft"), lt(schema.book.createdAt, new Date(now - DRAFT_TTL_MS)))),
+          db.delete(schema.book).where(
+            and(
+              eq(schema.book.status, "draft"),
+              lt(schema.book.createdAt, new Date(now - DRAFT_TTL_MS)),
+              notExists(
+                db
+                  .select()
+                  .from(schema.bookOrder)
+                  .where(
+                    and(
+                      eq(schema.bookOrder.bookId, schema.book.id),
+                      eq(schema.bookOrder.status, "awaiting_payment"),
+                      gt(schema.bookOrder.updatedAt, new Date(now - CHECKOUT_GRACE_MS)),
+                    ),
+                  ),
+              ),
+            ),
+          ),
         );
         const objects = [
           ...(yield* storage.list("samples/")),

@@ -30,6 +30,8 @@ import {
 import { Database } from "./database.ts";
 import { BookExists, InvalidInput, NotFound } from "./errors.ts";
 import { requireFamilyAccess } from "./families.ts";
+import { Payments } from "./payments.ts";
+import { printIssues } from "./printing.ts";
 import { createProof, proofSummaries, releaseDeletedProof } from "./proofs.ts";
 import { isOperatorSql, readableStoryVersion } from "./stories.ts";
 
@@ -611,11 +613,18 @@ export const bookFlow = Effect.fn("books.flow")(function* (book: Effect.Success<
     ];
   });
   const { dataRetention } = yield* AppConfig;
+  const { checkout } = yield* Payments;
   const flow: BookFlow = {
     status: book.status,
     retention: dataRetention,
     photoReview: book.photoReview,
     consented: consents.length > 0,
+    // Only formats the printer takes for this story (D63); a hardcover isn't offered until one prints.
+    formats: checkout
+      ? (yield* checkout.prices).filter(
+          (price) => printIssues(book.manifest.trim, book.manifest.pages.length, price.format).length === 0,
+        )
+      : [],
     likenessStatus: book.likenessStatus,
     likenesses,
     pages,

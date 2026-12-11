@@ -5,6 +5,7 @@
   "devDependencies": {
     "@playwright/test": "1.65.1",
     "@types/node": "26.6.6",
+    "emulate": "0.15.0",
     "oxfmt": "0.79.0",
     "oxlint": "1.93.0",
     "railway": "3.17.0",

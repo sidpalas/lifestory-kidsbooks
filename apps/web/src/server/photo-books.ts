@@ -11,11 +11,13 @@ import {
   requestPageChange,
   reviewBook,
   sendForReview,
+  settleCheckout,
   setLook,
   withdrawPhotoReview,
 } from "@lifestory/core";
 import {
   BookFlow,
+  BookFormat,
   CastMember,
   Forbidden,
   InvalidInput,
@@ -71,9 +73,30 @@ export const drawSheetFn = createServerFn({ method: "POST" })
   )
   .handler(({ data }) => respond((user) => drawSheet(user.id, data)));
 
+/** "Make my book": `checkoutUrl` is where to pay when payment is on (D64); null once the book is ordered. */
+export const OrderBookResult = ResultSchema(Schema.Struct({ checkoutUrl: Schema.NullOr(Schema.String) }), Failures);
+
 export const orderBookFn = createServerFn({ method: "POST" })
-  .validator(Schema.toStandardSchemaV1(BookId))
-  .handler(({ data }) => respond((user) => orderBook(user.id, data.bookId)));
+  .validator(
+    Schema.toStandardSchemaV1(Schema.Struct({ bookId: Schema.String, format: Schema.optionalKey(BookFormat) })),
+  )
+  .handler(({ data }) =>
+    runEffect(
+      OrderBookResult,
+      currentUser.pipe(
+        Effect.flatMap((user) => orderBook(user.id, data.bookId, data.format)),
+        Effect.map(({ checkoutUrl }) => ({ checkoutUrl })),
+      ),
+    ),
+  );
+
+/**
+ * The parent's return from Checkout (D64): settles the session now rather than waiting for the webhook. Settling reads
+ * the session from Stripe and is safe to repeat, so the ID in the URL can't mark anything paid that isn't.
+ */
+export const settleCheckoutFn = createServerFn({ method: "POST" })
+  .validator(Schema.toStandardSchemaV1(Schema.Struct({ sessionId: Schema.String })))
+  .handler(({ data }) => respond(() => settleCheckout(data.sessionId)));
 
 export const requestPageChangeFn = createServerFn({ method: "POST" })
   .validator(

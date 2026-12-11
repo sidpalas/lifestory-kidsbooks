@@ -1,0 +1,22 @@
+# Vercel's Stripe emulator (`mise run dev:stripe`, D64): a local Stripe API with the book's price and a webhook to the
+# dev web app. Pair it with the PAYMENT_PROVIDER=stripe block in .env.example. No network, no keys, no real cards.
+stripe:
+  products:
+    - id: prod_book
+      name: Personalized picture book, paperback
+    - id: prod_book_hardcover
+      name: Personalized picture book, hardcover
+  # Sid, 2026-12-10 (D64): paperback US$39, hardcover US$49.
+  prices:
+    - id: price_book
+      product_name: Personalized picture book, paperback
+      currency: usd
+      unit_amount: 3900
+    - id: price_book_hardcover
+      product_name: Personalized picture book, hardcover
+      currency: usd
+      unit_amount: 4900
+  webhooks:
+    - url: http://localhost:3000/api/stripe/webhook
+      events: ["*"]
+      secret: whsec_emulator

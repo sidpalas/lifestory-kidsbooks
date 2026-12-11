@@ -42,6 +42,10 @@ run = "node packages/core/src/seed.ts"
 description = "Create or promote the operator (D21): mise run operator:create -- --email <email> [--name <name>]"
 run = "node packages/core/src/operator-create.ts"
 
+[tasks."stripe:setup"]
+description = "Create or find the book's Stripe Prices, Shipping Rates and, with --webhook <url> --secret-file <path>, its webhook (D64; README \"Payments (Stripe)\")"
+run = "node packages/core/src/stripe-setup.ts"
+
 [tasks."story:import"]
 # Production images have no mise: there, run `node packages/core/src/story-import.ts` directly (D33).
 description = "Import story directories as published stories: mise run story:import -- --author <email> fixtures/stories/<story>"
@@ -66,6 +70,10 @@ run = 'pnpm exec vite optimize --logLevel warn && BETTER_AUTH_TRUSTED_ORIGINS="h
 description = "Absurd worker, restarted on change"
 dir = "apps/worker"
 run = "node --watch src/main.ts"
+
+[tasks."dev:stripe"]
+description = "Vercel's Stripe emulator on :4010 with the book's price and a webhook to :3000 (fixtures/stripe/emulator.yaml, D64)"
+run = "emulate start --service stripe --port 4010 --seed fixtures/stripe/emulator.yaml"
 
 [tasks.dev]
 description = "Web app and worker together"

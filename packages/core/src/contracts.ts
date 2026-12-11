@@ -547,6 +547,14 @@ export type BookStatus = typeof BookStatus.Type;
 
 const Layer = Schema.Struct({ key: Schema.String, rect: Rect });
 
+/** What a paid order prints (D64): a stapled paperback, or a hardcover at Lulu's extra cost passed on. */
+export const bookFormats = ["paperback", "hardcover"] as const;
+export const BookFormat = Schema.Literals(bookFormats);
+export type BookFormat = typeof BookFormat.Type;
+/** Standard shipping is in the price (Lulu's MAIL); faster is an upcharge (Lulu's GROUND_HD) (D64). */
+export const ShippingSpeed = Schema.Literals(["standard", "faster"]);
+export type ShippingSpeed = typeof ShippingSpeed.Type;
+
 /** A photo book's progress (D56, D57): what each step of the book page shows. */
 export const BookFlow = Schema.Struct({
   status: BookStatus,
@@ -554,6 +562,11 @@ export const BookFlow = Schema.Struct({
   retention: DataRetention,
   photoReview: Schema.Boolean,
   consented: Schema.Boolean,
+  /**
+   * The formats a parent can pay for and their prices (D64), for "Make my book" to offer before Stripe Checkout; empty
+   * while payment is settled by hand (D57).
+   */
+  formats: Schema.Array(Schema.Struct({ format: BookFormat, priceCents: Schema.Number, currency: Schema.String })),
   likenessStatus: Schema.Literals(["waiting", "drawing", "ready", "failed"]),
   likenesses: Schema.Array(
     Schema.Struct({

@@ -80,6 +80,11 @@ with the message on the person's card, and that an unpaid order raises nothing w
 
 ## Gotchas
 
+- Payment (D64) is off unless `PAYMENT_PROVIDER=stripe`: then "Make my book" opens Stripe Checkout and the book is
+  ordered once the payment settles (the webhook or the return to the book, whichever is first). Locally, run the
+  emulator (`mise run dev:stripe`, the `stripe` orb service) with the Stripe block of `.env.example`. Checkout sends
+  the parent back to `BETTER_AUTH_URL`, the orb portal in an orb. Turn it off again before `test:e2e`: the specs
+  expect the order without payment.
 - Every photo the server stores counts toward the uploader's limits (D59, `photo_upload`): a burst per 10 minutes
   and a total that approved books raise. A test account that hits them: `delete from photo_upload where user_id = …`
   in a dev database.
