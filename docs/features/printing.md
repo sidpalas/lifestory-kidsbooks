@@ -19,7 +19,9 @@ emailed (the operator writes about a problem, the carrier about delivery). `PRIN
   the print job, status, cost and tracking. Books needing the operator come first and are flagged: in review,
   approved but unpaid or without an approved proof, held, rejected, cancelled or failed at the printer, a send that
   gave up, no print order an hour after approval, or paid but refused. Filter by stage or "Needs you" and search
-  by title, family or print job; each title opens `/review/<bookId>`. The stage is read from the book, order, proof
+  by title, family or print job; each title opens `/review/<bookId>`. "Hide" takes a book (a test order) out of Admin's lists and
+  counts into "Hidden", where "Show again" brings it back; it asks first for a paid book at the printer or shipped, and
+  changes nothing the family, payment or printing see (`book.admin_hidden_at`). The stage is read from the book, order, proof
   and print order (`bookStage` in `packages/core/src/book-orders.ts`); nothing new is stored.
 - `POST /api/print/webhook`: Lulu's `PRINT_JOB_STATUS_CHANGED`, signed with the API secret; 401 otherwise.
 - `GET /__dev/print/<bookId>?status=shipped&tracking=<url>` (dev only): reports a status for the book's fake job.

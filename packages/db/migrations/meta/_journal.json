@@ -225,6 +225,13 @@
       "when": 1796929706807,
       "tag": "0031_book_order_payment",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797000954753,
+      "tag": "0032_book_admin_hidden",
+      "breakpoints": true
     }
   ]
 }

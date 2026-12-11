@@ -3,14 +3,16 @@
 // review page. A sortable table on wide screens, cards on phones. Like Admin, only the operator reaches it: anyone
 // else gets Forbidden from the server, so not found.
 import { type BookStage, Forbidden, NotAuthenticated, type OrderedBook, unwrapResult } from "@lifestory/core/contracts";
-import { createFileRoute, Link, notFound, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link, notFound, redirect, useHydrated, useRouter } from "@tanstack/react-router";
 import { Schema } from "effect";
+import { useState } from "react";
 
 import { ShellPage } from "~/components/app-shell";
+import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { NativeSelect } from "~/components/ui/native-select";
 import { cn } from "~/lib/utils";
-import { listOrderedBooksFn, OrderedBooksResult } from "~/server/printing";
+import { listOrderedBooksFn, OrderedBooksResult, SetBookHiddenResult, setBookHiddenFn } from "~/server/printing";
 
 const stages: ReadonlyArray<{ id: BookStage; label: string }> = [
   { id: "checkout", label: "Checkout" },
@@ -23,7 +25,7 @@ const stages: ReadonlyArray<{ id: BookStage; label: string }> = [
   { id: "delivered", label: "Delivered" },
 ];
 
-const Show = Schema.Literals(["attention", "open", "all", ...stages.map((stage) => stage.id)]);
+const Show = Schema.Literals(["attention", "open", "all", "hidden", ...stages.map((stage) => stage.id)]);
 type Show = typeof Show.Type;
 
 /** What the table sorts by; without one, books needing the operator come first, then the latest changed. */
@@ -67,9 +69,13 @@ const orderStatusText: Record<string, string> = {
 /** Every book that isn't finished: delivered and refused books are done. */
 const open = (book: OrderedBook) => book.stage !== "delivered" && book.stage !== "refused";
 
+/** Hidden books (`setBookHidden`) show only under "Hidden"; every other filter, "All" included, leaves them out. */
 const matches = (book: OrderedBook, show: Show) =>
-  show === "all" ||
-  (show === "attention" ? book.attention !== null : show === "open" ? open(book) : book.stage === show);
+  show === "hidden"
+    ? book.hiddenAt !== null
+    : book.hiddenAt === null &&
+      (show === "all" ||
+        (show === "attention" ? book.attention !== null : show === "open" ? open(book) : book.stage === show));
 
 /** Sorts by one column, empty values last whichever way; the server's order breaks ties. */
 const sorted = (books: ReadonlyArray<OrderedBook>, sort: Sort | undefined, dir: Dir) => {
@@ -122,6 +128,7 @@ export const Route = createFileRoute("/_family/admin_/books")({
       { id: "open", label: "Open" },
       ...stages,
       { id: "all", label: "All" },
+      { id: "hidden", label: "Hidden" },
     ];
     return (
       <ShellPage
@@ -244,6 +251,9 @@ function BooksTable({ books, sort, dir }: { books: ReadonlyArray<OrderedBook>; s
               </th>
             );
           })}
+          <th scope="col" className="py-2 font-medium">
+            <span className="sr-only">Hide or show</span>
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -279,7 +289,10 @@ function BooksTable({ books, sort, dir }: { books: ReadonlyArray<OrderedBook>; s
             <td className="py-2.5 pr-4 whitespace-nowrap tabular-nums">
               {book.print?.cost ? `${book.print.cost.total} ${book.print.cost.currency}` : "—"}
             </td>
-            <td className="py-2.5 whitespace-nowrap text-muted-foreground">{day(book.updatedAt)}</td>
+            <td className="py-2.5 pr-4 whitespace-nowrap text-muted-foreground">{day(book.updatedAt)}</td>
+            <td className="py-1.5 text-right">
+              <HideButton book={book} />
+            </td>
           </tr>
         ))}
       </tbody>
@@ -313,6 +326,7 @@ function BookCard({ book }: { book: OrderedBook }) {
       <Labelled label="Printing">
         <Print print={book.print} />
       </Labelled>
+      <HideButton book={book} />
     </li>
   );
 }
@@ -378,6 +392,59 @@ function Labelled({ label, children }: { label: string; children: React.ReactNod
     <div className="flex min-w-0 flex-col gap-0.5">
       <span className="text-xs font-medium text-muted-foreground">{label}</span>
       {children}
+    </div>
+  );
+}
+
+/**
+ * Hides a book from Admin's lists, such as a test order, or shows a hidden one again. Hiding a paid book that's
+ * printing or shipped asks first: it's probably a real order, and hiding it changes nothing but what Admin shows.
+ */
+function HideButton({ book }: { book: OrderedBook }) {
+  const hydrated = useHydrated();
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const hidden = book.hiddenAt !== null;
+  const real = book.order.status === "paid" && (book.stage === "printing" || book.stage === "shipped");
+  const toggle = async () => {
+    if (
+      !hidden &&
+      real &&
+      !window.confirm(
+        `${book.title} is paid and not delivered yet. Hide it from Admin anyway? It still prints and ships as before.`,
+      )
+    )
+      return;
+    setPending(true);
+    setError(null);
+    try {
+      unwrapResult(SetBookHiddenResult)(await setBookHiddenFn({ data: { bookId: book.bookId, hidden: !hidden } }));
+      await router.invalidate();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <div className="flex flex-col items-start gap-1 lg:items-end">
+      <Button
+        size="sm"
+        variant="outline"
+        className="min-h-7 py-1"
+        disabled={!hydrated || pending}
+        onClick={() => void toggle()}
+        aria-label={`${hidden ? "Show" : "Hide"} ${book.title} ${hidden ? "in Admin again" : "from Admin"}`}
+      >
+        {hidden ? "Show again" : "Hide"}
+      </Button>
+      {hidden && <span className="text-xs text-muted-foreground">Hidden {day(book.hiddenAt)}</span>}
+      {error && (
+        <span role="alert" className="text-xs text-destructive">
+          {error}
+        </span>
+      )}
     </div>
   );
 }

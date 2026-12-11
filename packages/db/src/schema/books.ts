@@ -63,6 +63,12 @@ export const book = pgTable(
     reviewedBy: text("reviewed_by").references(() => user.id, { onDelete: "set null" }),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
     reviewNote: text("review_note"),
+    /**
+     * The operator hid the book from Admin's lists (`/admin`, `/admin/books`), such as a test order; who and when.
+     * Changes nothing else: the family, the order and printing never read it. Null shows it again.
+     */
+    adminHiddenAt: timestamp("admin_hidden_at", { withTimezone: true }),
+    adminHiddenBy: text("admin_hidden_by").references(() => user.id, { onDelete: "set null" }),
     ...timestamps,
   },
   (t) => [index("book_family_idx").on(t.familyId), index("book_status_idx").on(t.status)],

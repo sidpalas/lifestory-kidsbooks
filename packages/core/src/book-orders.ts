@@ -8,7 +8,7 @@ import { Effect } from "effect";
 import type { SessionUser } from "./auth.ts";
 import type { BookStage, OrderedBook, PrintStatus } from "./contracts.ts";
 import { Database } from "./database.ts";
-import { Forbidden } from "./errors.ts";
+import { Forbidden, NotFound } from "./errors.ts";
 import { canResend } from "./tasks/print-order.ts";
 
 /** How long an approved, paid book may go without a print order before the overview flags it. */
@@ -120,6 +120,7 @@ export const listOrderedBooks = Effect.fn("bookOrders.list")(function* (operator
           status: schema.book.status,
           reviewedAt: schema.book.reviewedAt,
           updatedAt: schema.book.updatedAt,
+          hiddenAt: schema.book.adminHiddenAt,
         },
         familyName: schema.organization.name,
         order: schema.bookOrder,
@@ -189,10 +190,34 @@ export const listOrderedBooks = Effect.fn("bookOrders.list")(function* (operator
           shippedAt: iso(print.shippedAt),
         },
         updatedAt: new Date(updatedAt).toISOString(),
+        hiddenAt: iso(book.hiddenAt),
       } satisfies OrderedBook;
     }),
   );
   return books.toSorted(
     (a, b) => Number(b.attention !== null) - Number(a.attention !== null) || b.updatedAt.localeCompare(a.updatedAt),
   );
+});
+
+/**
+ * Hides an ordered book from Admin's lists, or shows it again (`hidden: false`). Only Admin reads it: the book, its
+ * order and its printing carry on as before, so a real order hidden by mistake still prints and ships.
+ */
+export const setBookHidden = Effect.fn("bookOrders.setHidden")(function* (
+  operator: SessionUser,
+  input: { readonly bookId: string; readonly hidden: boolean },
+) {
+  yield* requireOperator(operator);
+  const [row] = yield* Database.query((db) =>
+    db
+      .update(schema.book)
+      .set(
+        input.hidden
+          ? { adminHiddenAt: new Date(), adminHiddenBy: operator.id }
+          : { adminHiddenAt: null, adminHiddenBy: null },
+      )
+      .where(eq(schema.book.id, input.bookId))
+      .returning({ id: schema.book.id }),
+  );
+  if (!row) return yield* new NotFound({ entity: "book", id: input.bookId });
 });

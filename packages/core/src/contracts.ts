@@ -724,5 +724,7 @@ export const OrderedBook = Schema.Struct({
   ),
   /** The latest change to the book, its order or its print order. */
   updatedAt: Schema.String,
+  /** When the operator hid it from Admin's lists (`setBookHidden`); null while it shows. */
+  hiddenAt: Schema.NullOr(Schema.String),
 });
 export type OrderedBook = typeof OrderedBook.Type;

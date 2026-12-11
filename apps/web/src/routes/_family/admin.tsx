@@ -80,17 +80,19 @@ function Books({
     flagged: boolean;
   }>;
 }) {
-  const needsYou = books.filter((book) => book.attention !== null);
+  // Books the operator hid (test orders) count nowhere here; the tracker's "Hidden" filter lists them.
+  const visible = books.filter((book) => book.hiddenAt === null);
+  const needsYou = visible.filter((book) => book.attention !== null);
   // A book in review always has an order, so it's in `books`; one that somehow isn't still shows here.
   const unordered = queue.filter((review) => !books.some((book) => book.bookId === review.id));
-  const count = (stage: OrderedBook["stage"]) => books.filter((book) => book.stage === stage).length;
+  const count = (stage: OrderedBook["stage"]) => visible.filter((book) => book.stage === stage).length;
   const tiles = [
     { show: "attention", label: "Need you", count: needsYou.length, warn: needsYou.length > 0 },
     { show: "review", label: "In our review", count: count("review") },
     {
       show: "open",
       label: "Open orders",
-      count: books.filter((b) => b.stage !== "delivered" && b.stage !== "refused").length,
+      count: visible.filter((b) => b.stage !== "delivered" && b.stage !== "refused").length,
     },
     { show: "printing", label: "Printing", count: count("printing") },
     { show: "shipped", label: "Shipped", count: count("shipped") },
@@ -102,7 +104,7 @@ function Books({
           Books
         </h2>
         <Link to="/admin/books" search={{ show: "all" }} className="text-sm underline">
-          All {books.length} ordered books
+          All {visible.length} ordered books
         </Link>
       </div>
       <nav

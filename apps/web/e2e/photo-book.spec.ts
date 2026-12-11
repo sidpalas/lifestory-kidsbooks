@@ -615,6 +615,19 @@ test("a parent puts the family into a book from photos, changes pages, and the o
       "data-attention",
       "false",
     );
+    // Hiding it (a test order, say) moves it from every list to "Hidden", and nothing else about it changes.
+    const refusedRow = operator.page.locator(`[data-testid=ordered-book][data-book-id="${bookId}"]`);
+    await refusedRow.getByRole("button", { name: /^Hide / }).click();
+    await expect(refusedRow).toHaveCount(0);
+    await operator.page.getByRole("link", { name: /^All/ }).click();
+    await expect(refusedRow).toHaveCount(0);
+    await operator.page.getByRole("link", { name: /^Hidden/ }).click();
+    await expect(refusedRow).toContainText("Hidden");
+    expect(await sql("select status from book where id = $1", [bookId])).toEqual([{ status: "refused" }]);
+    await refusedRow.getByRole("button", { name: /^Show / }).click();
+    await expect(refusedRow).toHaveCount(0);
+    await operator.page.getByRole("link", { name: /^Refused/ }).click();
+    await expect(refusedRow).toHaveAttribute("data-stage", "refused");
     await operator.page.getByRole("link", { name: /^Needs you/ }).click();
     await approvedRow.getByRole("link", { name: "The Kite Day" }).click();
     await expect(operator.page).toHaveURL(new RegExp(`/review/${second}$`));
