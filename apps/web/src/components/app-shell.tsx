@@ -157,7 +157,7 @@ function MenuSheet({ shell, studio }: { shell: Shell; studio: boolean }) {
               <Link to="/admin" className={row} onClick={close}>
                 <span className="flex flex-col">
                   Admin
-                  <span className="text-xs text-muted-foreground">Invite families, choose authors</span>
+                  <span className="text-xs text-muted-foreground">Orders, families, authors</span>
                 </span>
               </Link>
             )}

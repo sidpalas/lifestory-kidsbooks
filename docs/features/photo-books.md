@@ -46,7 +46,7 @@ pages, or both, or approves it for print (`book.release`). Built on the fakes; t
 - `/policies/terms`, `/policies/privacy`, `/policies/child-safety` (D58), public, from `apps/web/src/policies/*.md`
   rendered with marked; linked from the landing footer, the photo step and the order step. Bump `POLICY_VERSION`
   in `contracts.ts` with any text change.
-- `/admin` "Books to review" and `/review/<id>`: the operator only, through `reviewBook`; sheets, pages with the
+- `/admin` "Needs you" (books in review, with photos shared and clipped pages noted) and `/review/<id>`: the operator only, through `reviewBook`; sheets, pages with the
   parent's notes, the approved proof, and photos only on an opted-in book. Each character's photo, sheet and six
   expressions fit their card at any width. Each page shows as the approved proof prints it, drawing and text with the
   family's names and edits, and a paragraph the parent rewrote is flagged beside the story's wording, for the

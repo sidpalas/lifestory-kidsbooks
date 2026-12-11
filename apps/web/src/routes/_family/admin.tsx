@@ -1,7 +1,7 @@
 // Admin: the operator's tools, apart from Studio (making stories) and Sharing (one's own family). Only the
 // operator reaches it: listing authors fails with Forbidden for anyone else, so the page is not found for them, and
 // every action below checks the operator role on the server again.
-import { Forbidden, NotAuthenticated, NotFound, unwrapResult } from "@lifestory/core/contracts";
+import { Forbidden, NotAuthenticated, NotFound, type OrderedBook, unwrapResult } from "@lifestory/core/contracts";
 import { createFileRoute, Link, notFound, redirect, useHydrated, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -11,15 +11,21 @@ import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
+import { cn } from "~/lib/utils";
 import { AuthorsResult, ChangeAuthorsResult, grantAuthorFn, listAuthorsFn, revokeAuthorFn } from "~/server/authoring";
 import { inviteFamilyFn, InviteFamilyResult } from "~/server/families";
 import { listReviewQueueFn, ReviewQueueResult } from "~/server/photo-books";
+import { listOrderedBooksFn, OrderedBooksResult } from "~/server/printing";
 
 export const Route = createFileRoute("/_family/admin")({
   loader: async () => {
     try {
-      const [authors, queue] = await Promise.all([listAuthorsFn(), listReviewQueueFn()]);
-      return { authors: unwrapResult(AuthorsResult)(authors), queue: unwrapResult(ReviewQueueResult)(queue) };
+      const [authors, queue, books] = await Promise.all([listAuthorsFn(), listReviewQueueFn(), listOrderedBooksFn()]);
+      return {
+        authors: unwrapResult(AuthorsResult)(authors),
+        queue: unwrapResult(ReviewQueueResult)(queue),
+        books: unwrapResult(OrderedBooksResult)(books),
+      };
     } catch (error) {
       if (error instanceof NotAuthenticated) throw redirect({ to: "/sign-in" });
       if (error instanceof Forbidden) throw notFound();
@@ -27,56 +33,171 @@ export const Route = createFileRoute("/_family/admin")({
     }
   },
   component: function Admin() {
-    const { authors, queue } = Route.useLoaderData();
+    const { authors, queue, books } = Route.useLoaderData();
     return (
       <ShellPage
         title="Admin"
-        description="Operator only: books to review, who can use Lifestory and who can write stories for it."
+        description="Operator only: ordered books and what needs you, who can use Lifestory and who can write stories."
       >
-        <section className="flex flex-col gap-3" aria-labelledby="admin-review">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="admin-review" className="text-lg font-semibold">
-              Books to review
+        <Books books={books} queue={queue} />
+        <div className="grid gap-6 lg:grid-cols-2">
+          <section className="flex flex-col gap-3" aria-labelledby="admin-families">
+            <h2 id="admin-families" className="text-lg font-semibold">
+              Families
             </h2>
-            <Link to="/admin/books" className="text-sm underline">
-              Every ordered book: payment, printing, shipping
-            </Link>
-          </div>
-          {queue.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No book is waiting for review.</p>
-          ) : (
-            <ul className="flex flex-col gap-1 text-sm" data-testid="review-queue">
-              {queue.map((book) => (
-                <li key={book.id} className="flex flex-wrap items-center gap-2">
-                  <Link to="/review/$bookId" params={{ bookId: book.id }} className="underline">
-                    {book.title}
-                  </Link>
-                  <span className="text-muted-foreground">
-                    {book.familyName} · sent {new Date(book.sentAt).toLocaleDateString()}
-                    {book.photoReview && " · photos shared"}
-                  </span>
-                  {book.flagged && <span className="text-amber-700">a page lost pixels to the clip</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-        <section className="flex flex-col gap-3" aria-labelledby="admin-families">
-          <h2 id="admin-families" className="text-lg font-semibold">
-            Families
-          </h2>
-          <InviteFamilyCard />
-        </section>
-        <section className="flex flex-col gap-3" aria-labelledby="admin-authors">
-          <h2 id="admin-authors" className="text-lg font-semibold">
-            Authors
-          </h2>
-          <Authors authors={authors} />
-        </section>
+            <InviteFamilyCard />
+          </section>
+          <section className="flex flex-col gap-3" aria-labelledby="admin-authors">
+            <h2 id="admin-authors" className="text-lg font-semibold">
+              Authors
+            </h2>
+            <Authors authors={authors} />
+          </section>
+        </div>
       </ShellPage>
     );
   },
 });
+
+/** How many "Needs you" rows Admin shows before sending the operator to the full list. */
+const NEEDS_YOU_SHOWN = 8;
+
+/**
+ * Ordered books at a glance: counts per stage that open the full list (`/admin/books`) filtered, and every book that
+ * needs the operator, reviews included with what the review queue knows about them (photos shared, clipped pages).
+ */
+function Books({
+  books,
+  queue,
+}: {
+  books: ReadonlyArray<OrderedBook>;
+  queue: ReadonlyArray<{
+    id: string;
+    title: string;
+    familyName: string;
+    photoReview: boolean;
+    sentAt: string;
+    flagged: boolean;
+  }>;
+}) {
+  const needsYou = books.filter((book) => book.attention !== null);
+  // A book in review always has an order, so it's in `books`; one that somehow isn't still shows here.
+  const unordered = queue.filter((review) => !books.some((book) => book.bookId === review.id));
+  const count = (stage: OrderedBook["stage"]) => books.filter((book) => book.stage === stage).length;
+  const tiles = [
+    { show: "attention", label: "Need you", count: needsYou.length, warn: needsYou.length > 0 },
+    { show: "review", label: "In our review", count: count("review") },
+    {
+      show: "open",
+      label: "Open orders",
+      count: books.filter((b) => b.stage !== "delivered" && b.stage !== "refused").length,
+    },
+    { show: "printing", label: "Printing", count: count("printing") },
+    { show: "shipped", label: "Shipped", count: count("shipped") },
+  ] as const;
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="admin-books">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="admin-books" className="text-lg font-semibold">
+          Books
+        </h2>
+        <Link to="/admin/books" search={{ show: "all" }} className="text-sm underline">
+          All {books.length} ordered books
+        </Link>
+      </div>
+      <nav
+        aria-label="Books by stage"
+        className="grid grid-cols-2 gap-2 sm:grid-cols-5"
+        data-testid="admin-book-stages"
+      >
+        {tiles.map((tile) => (
+          <Link
+            key={tile.show}
+            to="/admin/books"
+            search={{ show: tile.show }}
+            className={cn(
+              "flex flex-col rounded-lg border px-3 py-2 hover:bg-accent",
+              "warn" in tile && tile.warn && "border-amber-500 bg-amber-50/70 text-amber-900",
+            )}
+          >
+            <span className="text-2xl font-semibold tabular-nums">{tile.count}</span>
+            <span className="text-sm">{tile.label}</span>
+          </Link>
+        ))}
+      </nav>
+      {needsYou.length === 0 && unordered.length === 0 ? (
+        <p className="text-sm text-muted-foreground" data-testid="needs-you-empty">
+          Nothing needs you: no book is waiting for review, and every order is moving.
+        </p>
+      ) : (
+        <ul className="flex flex-col divide-y rounded-lg border text-sm" data-testid="needs-you">
+          {needsYou.slice(0, NEEDS_YOU_SHOWN).map((book) => {
+            const review = queue.find((item) => item.id === book.bookId);
+            return (
+              <NeedsYouRow
+                key={book.bookId}
+                bookId={book.bookId}
+                title={book.title}
+                familyName={book.familyName}
+                action={book.attention!}
+                detail={review ? reviewDetail(review) : book.label}
+                clipped={review?.flagged ?? false}
+              />
+            );
+          })}
+          {unordered.map((review) => (
+            <NeedsYouRow
+              key={review.id}
+              bookId={review.id}
+              title={review.title}
+              familyName={review.familyName}
+              action="Review the book"
+              detail={reviewDetail(review)}
+              clipped={review.flagged}
+            />
+          ))}
+          {needsYou.length > NEEDS_YOU_SHOWN && (
+            <li className="px-3 py-2">
+              <Link to="/admin/books" search={{ show: "attention" }} className="underline">
+                {needsYou.length - NEEDS_YOU_SHOWN} more need you
+              </Link>
+            </li>
+          )}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+const reviewDetail = (review: { sentAt: string; photoReview: boolean }) =>
+  `Sent for review ${new Date(review.sentAt).toLocaleDateString()}${review.photoReview ? " · photos shared" : ""}`;
+
+function NeedsYouRow(props: {
+  bookId: string;
+  title: string;
+  familyName: string;
+  action: string;
+  detail: string;
+  clipped: boolean;
+}) {
+  return (
+    <li className="flex flex-col gap-0.5 px-3 py-2 sm:flex-row sm:items-baseline sm:gap-4" data-book-id={props.bookId}>
+      <div className="flex min-w-0 flex-col sm:w-2/5">
+        <Link to="/review/$bookId" params={{ bookId: props.bookId }} className="font-medium wrap-anywhere underline">
+          {props.title}
+        </Link>
+        <span className="wrap-anywhere text-muted-foreground">{props.familyName}</span>
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="font-medium wrap-anywhere text-amber-800">{props.action}</span>
+        <span className="text-xs text-muted-foreground">
+          {props.detail}
+          {props.clipped && <span className="text-amber-700"> · a page lost pixels to the clip</span>}
+        </span>
+      </div>
+    </li>
+  );
+}
 
 /** The operator invites a new family: the account and its family are created now. */
 function InviteFamilyCard() {

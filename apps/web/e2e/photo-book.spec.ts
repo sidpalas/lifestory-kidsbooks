@@ -526,9 +526,7 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     // The operator sees the sheets and pages, never the photos of a book not opted in, and only decides: a reason
     // under a page makes it a refusal, which the family sees with the book's note.
     await operator.page.goto("/admin");
-    await expect(operator.page.getByTestId("review-queue").getByRole("link", { name: "The Kite Day" })).not.toHaveCount(
-      0,
-    );
+    await expect(operator.page.getByTestId("needs-you").getByRole("link", { name: "The Kite Day" })).not.toHaveCount(0);
     await operator.page.goto(`/review/${bookId}`);
     await expect(operator.page.getByTestId("review-status")).toContainText("in review · photos not shared");
     await expect(operator.page.getByTestId(/^review-photo-/)).toHaveCount(0);
@@ -607,7 +605,7 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     // The overview of ordered books: the approved book can't print from an order settled by hand, so it needs the
     // operator and links to its review page; the refused one is done.
     await operator.page.goto("/admin");
-    await operator.page.getByRole("link", { name: /Every ordered book/ }).click();
+    await operator.page.getByRole("link", { name: /^All \d+ ordered books$/ }).click();
     await operator.page.getByRole("link", { name: /^Needs you/ }).click();
     const approvedRow = operator.page.locator(`[data-testid=ordered-book][data-book-id="${second}"]`);
     await expect(approvedRow).toHaveAttribute("data-stage", "printing");

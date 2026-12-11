@@ -12,7 +12,8 @@ way: the cover page as drawn for the book (the version the parent chose), else i
 files and the pinned version's assets, under the usual file rules. A story card's button opens the family's book of it, or the
 story page when there are several (D47). Authors and the operator reach Studio (`/author`),
 which has its own dark bar and is only for making stories. The operator also gets Admin (`/admin`), under Studio in
-the sidebar: Families ("Invite a new family") and Authors (who can write stories).
+the sidebar: Books (counts per stage that open `/admin/books`, and "Needs you": reviews, held or unpaid orders,
+printer problems), then Families ("Invite a new family") and Authors (who can write stories).
 
 ## Routes and roles
 

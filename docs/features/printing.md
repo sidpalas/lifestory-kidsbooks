@@ -13,7 +13,7 @@ shipment emails the family's owners with tracking. `PRINT_PROVIDER` is `off` (th
 - `/review/<bookId>` (operator): after approval, the "Printing" part of the decision panel shows the payment status,
   the print order's status, product, job, cost and tracking, and "Send to the printer again" for an order that never
   reached the printer.
-- `/admin/books` (operator; linked from Admin): every ordered book in one list, with its stage (checkout, making,
+- `/admin/books` (operator; Admin's stage counts open it filtered): every ordered book in one list, with its stage (checkout, making,
   family changes, our review, refused, printing, shipped, delivered), who it waits on, payment, proof approval, and
   the print job, status, cost and tracking. Books needing the operator come first and are flagged: in review,
   approved but unpaid or without an approved proof, held, rejected, cancelled or failed at the printer, a send that
