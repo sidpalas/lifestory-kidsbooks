@@ -437,7 +437,7 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   | `book.release` | the operator's approval (D57) | delete any photos kept for review; when print ordering arrives, sending the file to the printer becomes the step before it |
   | `storage.sweep` | the worker, every 6 h (D31) | adds unordered drafts older than 24 h (with their photos), photos of ordered books not opted in, photos of approved or refused books, and opted-in photos 30 days after the order |
 
-  `page.import` (D42) and `proof.render` (D27) stay tasks. Every image call goes through `generateImage(ctx, …)`
+  `proof.render` (D27) stays a task. Every image call goes through `generateImage(ctx, …)`
   (D13, D14), so a retry never pays twice. The order, consent, notes, choosing a page version, sending for review,
   and the operator's approve or refuse are single transactions in server functions.
 
@@ -460,8 +460,9 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   still keeps an image its classifier flags as potential CSAM, for manual review; the policies say so (D58).
 - **Book format 4:** a page's figure is `{ kind: "photoFigure", slotId, reference, stock, window, head, tint }`; a slot
   gains a stock outfit and a stock sheet; a story gains `photo` (style reference and prompt version, pinned per
-  story version like `gradient-map-v1` was). The import (D42) makes the plate, the bald reference per figure, the
-  window, the head box and scenery occluders, and the author approves the stock figures drawn by the same pipeline.
+  story version like `gradient-map-v1` was). The layer export and `story-from-export.ts` (D42) make the plate, the
+  bald reference per figure, the window, the head box and scenery occluders, outside the app; the stock sheets and
+  stock figures arrive as files.
   `BookPage`, printing and flattening (D27, D35) are unchanged apart from where figure layers come from.
 - **Fakes:** `FakeImageProvider` gains multi-image and transparent edits, and a fake `PhotoCheck` refuses a photo
   whose name contains `two-faces`, so tests and orbs make no API calls (D13).
@@ -1608,37 +1609,32 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   moderation needs a review step before a version reaches families, or uploads need to go straight to storage
   (presigned PUTs) because art outgrows the 40 MB limit.
 
-### D42. Story art comes in as the illustrator made it and is turned into the format by an import the author reviews — Decided (Sid, 2026-11-19) / Made
+### D42. Story art is made outside the app and arrives as a story directory; there is no in-app art import — Decided (Sid, 2026-11-19) / Changed (2026-11-24)
 
-- **Changed by D56–D57 (Sid, 2026-11-24):** the import makes the plate, the bald reference per figure, its window, head box and scenery occluders, refuses figures that touch, and the author approves stock figures; bases, masks and hair parts go.
-- **What (design: the "Story art import design" artifact in thread T-01a1f4cb-9c6d-7743-8aea-3999570d90f1):** authors
-  draw in their own tools and bring a layered file (PSD, which Photoshop, Procreate, Krita, Affinity and Clip Studio all
-  export), several PNG layers, or one flat picture per page. The `/author` page tab's import turns it into what D24 and
-  D26 already define, as ordinary draft files the author applies to the page: the plate (and foreground), the figure's
-  box, a bald base in neutral skin tones with its skin mask and face overlay (and occluder), and the drawn hair as the
-  part for the hairstyle the author names. "Draw the other face type" makes the next base from it, and the part pipeline
-  (D36) draws every other option. Nothing in the book format, the database or the vendors changes.
-- **How:** one Absurd task, `page.import` (`packages/core/src/imports`), in steps a rerun repeats harmlessly; the editor
-  follows it with `Jobs.status` (no table). Layers are stacked by the use the author gives each (suggested from its name).
-  A flat page goes through the D30 provider twice, "remove the character" and "make them bald", and D36's
-  known-background cut-out separates them against each edit. The skin mask is a colour model of the skin (Lab, a
-  histogram peak among warm colours refined to 3σ) with the features it encloses and the ink outline around it; blush,
-  lips and an open mouth go to the overlay by their redness over the skin around them, unmixed against it; the skin's
-  tones map so its median lands on the palettes' 0.77. Everything is reviewed on the lightest and darkest skin before it's
-  applied, and every file stays replaceable by an upload. PSDs are read in the browser (ag-psd, MIT) with its advice for
-  files from outside (structure first, sizes checked, one layer decoded at a time), so the server never parses one.
-- **Measured (2026-11-19, gouache art drawn outside the app with OpenAI, US$0.17 for the art):** a PSD with a hair layer
-  imports with no model call; a flat page took two edits (US$0.099), the other face type one (US$0.047). On the darkest
-  skin the blush stays rose and the open mouth keeps its colours. `art-import.spec.ts` runs both paths with the fake
-  provider, through publishing and a family's book.
-- **Model-drawn hidden pixels are allowed, author-reviewed (Sid, 2026-11-19; amends D26):** the import keeps the
-  author's pixels everywhere visible, but a flat page's plate behind the figure and the scalp under drawn hair come from
-  the model; the author reviews both and can replace either. Rejected: flat pages only propose, and the author uploads
-  their own plate and bald base for every page.
-- **Rejected for now:** an in-process segmentation model (BiRefNet, SAM 2: a 100–900 MB model and 1–2 GB per run in the
-  worker, and it still needs inpainting), a hosted segmentation API (a vendor sign-up), reading PSDs on the server.
-- **Reopen if:** the provider's removals miss parts of figures often (then a segmentation prior), colour masks fail on
-  real illustrators' palettes (then a mask brush), or plates need full resolution behind removed figures.
+- **On main:** nothing in the app reads a PSD or makes story art from it. An illustrator's layered PSDs, laid out as
+  `plate`, `hero` and `foreground` groups (the skill `.agents/skills/preparing-layered-art`), are exported on the
+  machine that has them by `fixtures/art-sources/psd-export.py`: `export.json`, `text-layout.json`, fonts, and per
+  page `plate.jpg`, the bald `hero.png` (or one PNG per figure) and its occluders, cover-fitted to the print sheet.
+  `psd-layers.py` writes scripted repairs into a PSD. `packages/core/src/story-from-export.ts` turns the export, the
+  story's committed settings (`fixtures/art-sources/<story>.json`) and a stock sheet per role (stock figures
+  optional) into a book format 4 story directory (D56) and validates it. The directory reaches the app through
+  `story-import.ts` (D33); Studio takes finished files one field at a time (D37). The art, the export and the
+  directory stay out of this public repository (README "A real book's art"); only the tools and each story's settings
+  are committed.
+- **What changed:** on 2026-11-19 authors imported art inside the app: `page.import`, an Absurd task in
+  `packages/core/src/imports` (commit 95a981f), turned a PSD read in the browser (ag-psd), PNG layers, or a flat page
+  sent twice through the D30 provider into a page's plate, a bald base with its skin mask and face overlay, and the
+  drawn hair as a part, which the author reviewed on the lightest and darkest skin; `art-import.spec.ts` covered it.
+  D56 planned to adapt it to format 4 (plate, bald reference per figure, window, head box, scenery occluders). Instead,
+  commit efa0215 (2026-11-24, book format 4) removed it with the parts system, and the scripts above took its place
+  for the first real book. `fixtures/imports` (`kite.psd`, `kite-flat.jpg`) and `fixtures/art-sources/kite`, whose
+  `build.ts` still imports the deleted module, are left over from it and unused.
+- **Model-drawn hidden pixels (Sid, 2026-11-19, amended D26)** lapsed with the import: the plate is drawn complete
+  behind the hero by the illustrator (or repaired in the PSD), and no step fills hidden pixels with a model. A book's
+  figures are still drawn by the model, per family (D56).
+- **Reopen if:** authors who can't run these scripts bring layered art (then an in-app export again, reading PSDs in
+  the browser as the removed import did), or the by-eye check for photos of real children (the skill's first step)
+  needs to happen where the author is rather than on the operator's machine.
 
 ### D6. Postgres with Drizzle for schema and migrations — Decided
 

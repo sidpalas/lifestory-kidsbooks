@@ -423,7 +423,8 @@ After milestone 1:
    and reviews parts; their review stays in `story_part`.
 9. Story art import (D42, 2026-11-19): a page tab imports a PSD, PNG layers, or a flat page into the plate, the figure's
    bald base with skin mask and overlay, and the drawn hair as a part (`page.import`); "Draw the other face type" and
-   the parts grid fill in the rest. `art-import.spec.ts` imports, publishes, and makes a book.
+   the parts grid fill in the rest. `art-import.spec.ts` imports, publishes, and makes a book. Removed with book format
+   4 (2026-11-24); art is now prepared outside the app (D42).
 
 Open needs found on the first production deploy (2026-11-19):
 
