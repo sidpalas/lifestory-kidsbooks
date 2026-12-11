@@ -13,7 +13,7 @@ import { Context, Effect, Layer, Schema } from "effect";
 import { clip, endPath, PDFDocument, popGraphicsState, pushGraphicsState, rectangle } from "pdf-lib";
 
 import { PRINT_SIZES, printSize } from "./book-format/manifest.ts";
-import { type PrintStatus } from "./contracts.ts";
+import { type FamilyPrintStage, type PrintStatus } from "./contracts.ts";
 import { PrintFailed } from "./errors.ts";
 import { LULU_INTERIOR, setPrintBoxes } from "./print-ready.ts";
 
@@ -214,6 +214,22 @@ export const PRINT_TRANSITIONS: Readonly<Record<PrintStatus, ReadonlyArray<Print
   rejected: [],
   canceled: [],
   failed: [],
+};
+
+/**
+ * What the family sees of each status (D63): a held order is ours to fix, so it reads as getting ready like the rest
+ * before production; a rejected, canceled or failed one is a problem the operator follows up by email.
+ */
+export const familyPrintStage: Readonly<Record<PrintStatus, FamilyPrintStage>> = {
+  preparing: "preparing",
+  held: "preparing",
+  submitted: "preparing",
+  in_production: "printing",
+  shipped: "shipped",
+  delivered: "delivered",
+  rejected: "problem",
+  canceled: "problem",
+  failed: "problem",
 };
 
 /** Whether `from` may move to `to` (PRINT_TRANSITIONS). Staying put isn't a move. */

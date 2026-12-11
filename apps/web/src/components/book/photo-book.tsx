@@ -6,6 +6,7 @@ import {
   type BookView,
   consentStatements,
   type DataRetention,
+  type FamilyPrintStage,
   type LookChoices,
   type LookKey,
   lookOf,
@@ -16,6 +17,7 @@ import {
   type PageChangeChip,
   pageChangeChips,
   pageFigures,
+  type ShippingSpeed,
   unwrapResult,
 } from "@lifestory/core/contracts";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
@@ -156,6 +158,7 @@ export function PhotoBookSteps({ view, canEdit }: { view: BookView; canEdit: boo
     return (
       <Notice title="Approved for print" status={flow.status}>
         <p>We approved your book. Your approved proof is the file we print.</p>
+        {flow.print && <PrintStatusLine print={flow.print} />}
         {proofs}
       </Notice>
     );
@@ -179,6 +182,38 @@ export function PhotoBookSteps({ view, canEdit }: { view: BookView; canEdit: boo
       <p>Reply to our email with any questions.</p>
       {proofs}
     </Notice>
+  );
+}
+
+const printStages: Record<Exclude<FamilyPrintStage, "problem">, string> = {
+  preparing: "Getting ready to print",
+  printing: "Printing",
+  shipped: "Shipped",
+  delivered: "Delivered",
+};
+const shippingLabels: Record<ShippingSpeed, string> = { standard: "Standard shipping", faster: "Faster shipping" };
+
+/** The printed book's one status line (D63): its stage, the shipping the parent chose, and tracking once shipped. */
+function PrintStatusLine({ print }: { print: NonNullable<Flow["print"]> }) {
+  if (print.stage === "problem")
+    return (
+      <p data-testid="print-status" data-stage={print.stage} className="font-medium">
+        We hit a problem printing your book and we're on it. We'll email you.
+      </p>
+    );
+  return (
+    <p data-testid="print-status" data-stage={print.stage}>
+      <span className="font-medium">{printStages[print.stage]}</span>
+      {print.shipping && <span className="text-muted-foreground"> · {shippingLabels[print.shipping]}</span>}
+      {print.trackingUrls.map((url, i) => (
+        <span key={url}>
+          {" · "}
+          <a href={url} target="_blank" rel="noreferrer" className="underline">
+            {print.trackingUrls.length > 1 ? `Track package ${i + 1}` : "Track your book"}
+          </a>
+        </span>
+      ))}
+    </p>
   );
 }
 

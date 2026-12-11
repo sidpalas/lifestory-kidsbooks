@@ -779,6 +779,13 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
 - **When something goes wrong:** with `PRINT_PROVIDER=off` (the default), an incomplete address, or a request Lulu
   refuses (4xx), the order is `held` with the reason, and the operator's review page offers "Send to the printer
   again". Timeouts, 5xx and 429 retry.
+- **What the family sees (Sid, 2026-12-11):** one line on the book page under the approval, in four stages:
+  "Getting ready to print" (preparing, held, submitted), "Printing" (in_production), "Shipped" with the carrier's
+  tracking link, "Delivered"; for rejected, canceled or failed, "We hit a problem printing your book and we're on it.
+  We'll email you." Shipping reads Standard or Faster. Never shown: the printer, job, product, its messages, our cost,
+  or why an order is held. Emails: one when the order reaches in_production ("Your book is at the printer") and one
+  with tracking when it ships, each once; none for delivery (the carrier sends its own) or problems (the operator
+  writes personally).
 - **Other bindings later:** Sid wants other bindings offered once a story has enough pages for them (Lulu: hardcover
   casewrap from 24 interior pages, perfect bound from 32). `PRINT_PRODUCTS` and `printIssues` are where they go.
 - **Reopen if:** stories reach 24 interior pages (hardcover), printing quality from a real Lulu proof copy disappoints,

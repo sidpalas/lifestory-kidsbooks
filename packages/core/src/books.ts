@@ -18,7 +18,7 @@ import {
 } from "./book-format/index.ts";
 import { agreementIssues, resolveText, tokenIssues } from "./book-format/text.ts";
 import { AppConfig } from "./config.ts";
-import type { BookFlow, BookRole, BookSummary, BookView, ProofContent } from "./contracts.ts";
+import type { BookFlow, BookRole, BookSummary, BookView, PrintStatus, ProofContent } from "./contracts.ts";
 import {
   CastPerson,
   type FamilyPerson,
@@ -31,7 +31,7 @@ import { Database } from "./database.ts";
 import { BookExists, InvalidInput, NotFound } from "./errors.ts";
 import { requireFamilyAccess } from "./families.ts";
 import { Payments } from "./payments.ts";
-import { printIssues } from "./printing.ts";
+import { familyPrintStage, printIssues } from "./printing.ts";
 import { createProof, proofSummaries, releaseDeletedProof } from "./proofs.ts";
 import { isOperatorSql, readableStoryVersion } from "./stories.ts";
 
@@ -539,18 +539,44 @@ const chosenLayers = (flow: BookFlow, pageId: string) => {
   return page?.versions.find((version) => version.version === page.chosenVersion)?.layers;
 };
 
+/** A print order as the family sees it (D63): the stage, Standard or Faster, and tracking once it has shipped. */
+const familyPrint = (row: {
+  readonly status: PrintStatus;
+  readonly trackingUrls: ReadonlyArray<string>;
+  readonly shippingSpeed: string | null;
+}): NonNullable<BookFlow["print"]> => {
+  const stage = familyPrintStage[row.status];
+  return {
+    stage,
+    shipping: row.shippingSpeed === "standard" || row.shippingSpeed === "faster" ? row.shippingSpeed : null,
+    trackingUrls: stage === "shipped" || stage === "delivered" ? [...row.trackingUrls] : [],
+  };
+};
+
 /**
  * A book's photo-book state (D56, D57): likenesses and each drawn page's versions composed for BookPage.
  * Shared with the operator's review, which sees the same, photos included only on an opted-in book.
  */
 export const bookFlow = Effect.fn("books.flow")(function* (book: Effect.Success<ReturnType<typeof loadBook>>) {
-  const [likenessRows, poseRows, pageRows, artRows, consents] = yield* Effect.all([
+  const [likenessRows, poseRows, pageRows, artRows, consents, printRows] = yield* Effect.all([
     Database.query((db) => db.select().from(schema.bookLikeness).where(eq(schema.bookLikeness.bookId, book.id))),
     Database.query((db) => db.select().from(schema.bookPosePhoto).where(eq(schema.bookPosePhoto.bookId, book.id))),
     Database.query((db) => db.select().from(schema.bookPage).where(eq(schema.bookPage.bookId, book.id))),
     Database.query((db) => db.select().from(schema.bookPageArt).where(eq(schema.bookPageArt.bookId, book.id))),
     Database.query((db) =>
       db.select({ id: schema.consent.id }).from(schema.consent).where(eq(schema.consent.bookId, book.id)),
+    ),
+    // One print order per book order, and one order per book. Only what the family sees (D63) is selected.
+    Database.query((db) =>
+      db
+        .select({
+          status: schema.printOrder.status,
+          trackingUrls: schema.printOrder.trackingUrls,
+          shippingSpeed: schema.bookOrder.shippingSpeed,
+        })
+        .from(schema.printOrder)
+        .innerJoin(schema.bookOrder, eq(schema.bookOrder.id, schema.printOrder.bookOrderId))
+        .where(eq(schema.printOrder.bookId, book.id)),
     ),
   ]);
   const story = { storyId: book.storyId, version: book.version };
@@ -629,6 +655,7 @@ export const bookFlow = Effect.fn("books.flow")(function* (book: Effect.Success<
     likenesses,
     pages,
     reviewNote: book.reviewNote,
+    print: printRows[0] ? familyPrint(printRows[0]) : null,
   };
   return flow;
 });

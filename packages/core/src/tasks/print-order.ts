@@ -355,7 +355,8 @@ export const startPrinting = (bookOrderId: string, trigger: "approved" | "paid" 
 
 /**
  * Records a provider's report about a job (its webhook, or `/__dev/print` for the fake): finds the print order by job
- * ID, moves it forward, and emails the family's owners once when it ships. A report about an unknown job is ignored.
+ * ID, moves it forward, and emails the family's owners once when it reaches the printer and once when it ships. A
+ * report about an unknown job is ignored.
  */
 export const recordPrintUpdate = Effect.fn("printing.update")(function* (provider: string, state: PrintJobState) {
   const [row] = yield* Database.query((db) =>
@@ -373,27 +374,27 @@ export const recordPrintUpdate = Effect.fn("printing.update")(function* (provide
   );
   if (!row) return { known: false } as const;
   const status = yield* applyJobState(row.id, row.status, state);
-  if (status === "shipped" && row.status !== "shipped") {
-    const owners = yield* Database.query((db) =>
-      db
-        .select({ email: schema.user.email })
-        .from(schema.member)
-        .innerJoin(schema.user, eq(schema.user.id, schema.member.userId))
-        .where(and(eq(schema.member.organizationId, row.familyId), eq(schema.member.role, "owner"))),
-    );
-    const link = yield* Auth.use((auth) => Effect.succeed(auth.appUrl(`/books/${row.bookId}`)));
-    const tracking = state.trackingUrls.length > 0 ? `\n\nTrack it: ${state.trackingUrls.join("\n")}` : "";
-    yield* Effect.forEach(owners, ({ email }) =>
-      Mailer.use((mailer) =>
-        mailer.send({
-          to: email,
-          subject: `${row.title} is on its way`,
-          text: `Your printed copy of ${row.title} has shipped.${tracking}`,
-          link,
-        }),
-      ),
-    );
-  }
+  // Only the report that made the move sees a new status here, and no order moves back into either state, so each
+  // email goes once. Other states send nothing: the operator writes about a problem, and the carrier about delivery.
+  if (status === row.status || (status !== "in_production" && status !== "shipped"))
+    return { known: true, status } as const;
+  const owners = yield* Database.query((db) =>
+    db
+      .select({ email: schema.user.email })
+      .from(schema.member)
+      .innerJoin(schema.user, eq(schema.user.id, schema.member.userId))
+      .where(and(eq(schema.member.organizationId, row.familyId), eq(schema.member.role, "owner"))),
+  );
+  const link = yield* Auth.use((auth) => Effect.succeed(auth.appUrl(`/books/${row.bookId}`)));
+  const tracking = state.trackingUrls.length > 0 ? `\n\nTrack it: ${state.trackingUrls.join("\n")}` : "";
+  const email =
+    status === "in_production"
+      ? {
+          subject: "Your book is at the printer",
+          text: `${row.title} is being printed. We'll email you again when it ships.`,
+        }
+      : { subject: `${row.title} is on its way`, text: `Your printed copy of ${row.title} has shipped.${tracking}` };
+  yield* Effect.forEach(owners, ({ email: to }) => Mailer.use((mailer) => mailer.send({ to, ...email, link })));
   return { known: true, status } as const;
 });
 

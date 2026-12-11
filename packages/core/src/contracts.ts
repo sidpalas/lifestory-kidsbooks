@@ -555,6 +555,13 @@ export type BookFormat = typeof BookFormat.Type;
 export const ShippingSpeed = Schema.Literals(["standard", "faster"]);
 export type ShippingSpeed = typeof ShippingSpeed.Type;
 
+/**
+ * Where a printed book is, as the family sees it (D63): getting ready (every state before the printer starts), printing,
+ * shipped, delivered, or a problem we're handling. `familyPrintStage` in printing.ts maps `print_order.status` to it.
+ */
+export const FamilyPrintStage = Schema.Literals(["preparing", "printing", "shipped", "delivered", "problem"]);
+export type FamilyPrintStage = typeof FamilyPrintStage.Type;
+
 /** A photo book's progress (D56, D57): what each step of the book page shows. */
 export const BookFlow = Schema.Struct({
   status: BookStatus,
@@ -611,6 +618,17 @@ export const BookFlow = Schema.Struct({
     }),
   ),
   reviewNote: Schema.NullOr(Schema.String),
+  /**
+   * The printed book, once it has a print order (D63). Only what the family should see: no printer, job, product,
+   * cost, or the printer's messages; tracking links once it has shipped.
+   */
+  print: Schema.NullOr(
+    Schema.Struct({
+      stage: FamilyPrintStage,
+      shipping: Schema.NullOr(ShippingSpeed),
+      trackingUrls: Schema.Array(Schema.String),
+    }),
+  ),
 });
 export type BookFlow = typeof BookFlow.Type;
 

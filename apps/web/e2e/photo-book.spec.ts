@@ -768,3 +768,103 @@ test("an account's photo uploads are limited in bursts and in total, counting ev
     await parent.context.close();
   }
 });
+
+test("a parent follows the printed book in four plain stages, with one email at the printer and one when it ships (D63)", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const id = unique();
+  const title = `Kite ${id}`;
+  // An approved, paid book whose fake print job was submitted: rows as payment and print.submit leave them.
+  const core = await import("@lifestory/core");
+  const bookId = await withCore(() =>
+    core.listBooks("user_parent", "org_example_family").pipe(
+      Effect.flatMap(({ books }) =>
+        core.createBook("user_parent", "org_example_family", {
+          slug: "the-kite-day",
+          cast: {
+            hero: { name: `Ivy ${id}`, title: null, pronouns: "she/her", age: "young-child" },
+            grownup: { name: `Ned ${id}`, title: "Dad", pronouns: "he/him", age: "adult" },
+          },
+          existing: books.map((book) => book.id),
+        }),
+      ),
+      Effect.map((book) => book.id),
+    ),
+  );
+  await sql("update book set status = 'approved', title = $2 where id = $1", [bookId, title]);
+  await sql(
+    `insert into proof (id, family_id, book_id, story_version_id, content, status, object_key, page_count, approved_at)
+     select $2, family_id, id, story_version_id, '{"cast":{},"textEdits":[],"art":{}}', 'ready', 'unused.pdf', 4, now() from book where id = $1`,
+    [bookId, `proof_${id}`],
+  );
+  await sql(
+    `insert into book_order (id, book_id, placed_by, price_cents, currency, status, shipping_speed)
+     values ($2, $1, 'user_parent', 4900, 'USD', 'paid', 'faster')`,
+    [bookId, `order_${id}`],
+  );
+  await sql(
+    `insert into print_order (id, book_order_id, book_id, proof_id, provider, provider_job_id, provider_status, status,
+       product, message, cost)
+     values ($2, $3, $1, $4, 'fake', $5, 'PRODUCTION_DELAYED', 'submitted', '0850X0850.FC.PRE.SS.080CW444.MXX',
+       'Lulu says: delayed', '{"currency":"USD","total":"11.67"}')`,
+    [bookId, `print_${id}`, `order_${id}`, `proof_${id}`, `fake-print_${id}`],
+  );
+  const parent = await signedIn(browser, "parent@lifestory.dev", `/books/${bookId}`);
+  try {
+    const { page } = parent;
+    const status = page.getByTestId("print-status");
+    const report = async (stage: string, tracking = "") => {
+      const response = await page.request.get(
+        `/__dev/print/${bookId}?status=${stage}${tracking ? `&tracking=${encodeURIComponent(tracking)}` : ""}`,
+      );
+      expect(response.status()).toBe(200);
+      await page.reload();
+    };
+    const emails = async () => {
+      await page.goto("/__dev/mailbox");
+      const subjects = await page
+        .locator('article[data-to="parent@lifestory.dev"]')
+        .filter({ hasText: title })
+        .locator("strong")
+        .allTextContents();
+      await page.goto(`/books/${bookId}`);
+      return subjects.filter((text) => text !== "To:");
+    };
+
+    // Before production: getting ready, the shipping as the parent chose it, and nothing of the printer's.
+    await expect(status).toHaveText("Getting ready to print · Faster shipping", { timeout: 30_000 });
+    await evidence(page, "print-1-getting-ready");
+    const step = page.getByTestId("book-step");
+    for (const hidden of ["PRODUCTION_DELAYED", "Lulu", "0850X0850", "11.67", "GROUND_HD", "fake-print"])
+      await expect(step).not.toContainText(hidden);
+
+    // At the printer: one email, even when the printer says so twice.
+    await report("in_production");
+    await expect(status).toHaveText("Printing · Faster shipping");
+    await evidence(page, "print-2-printing");
+    await report("in_production");
+    expect(await emails()).toEqual(["Your book is at the printer"]);
+
+    // Shipped: the tracking link, and the shipping email; delivered sends none.
+    await report("shipped", "https://tracking.example/abc");
+    await expect(status).toContainText("Shipped · Faster shipping");
+    await expect(status.getByRole("link", { name: "Track your book" })).toHaveAttribute(
+      "href",
+      "https://tracking.example/abc",
+    );
+    await evidence(page, "print-3-shipped");
+    await report("delivered");
+    await expect(status).toContainText("Delivered");
+    await evidence(page, "print-4-delivered");
+    expect(await emails()).toEqual([`${title} is on its way`, "Your book is at the printer"]);
+
+    // A problem reads the same whatever it was, and sends nothing: the operator writes.
+    await sql("update print_order set status = 'canceled' where id = $1", [`print_${id}`]);
+    await page.reload();
+    await expect(status).toHaveText("We hit a problem printing your book and we're on it. We'll email you.");
+    await evidence(page, "print-5-problem");
+  } finally {
+    await parent.context.close();
+  }
+});
