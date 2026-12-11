@@ -651,3 +651,60 @@ export const PrintView = Schema.Struct({
   ),
 });
 export type PrintView = typeof PrintView.Type;
+
+/** Where an ordered book stands, read from its book, order, proof and print order (`bookStage` in book-orders.ts). */
+export const BookStage = Schema.Literals([
+  "checkout",
+  "making",
+  "changes",
+  "review",
+  "refused",
+  "printing",
+  "shipped",
+  "delivered",
+]);
+export type BookStage = typeof BookStage.Type;
+
+/** One ordered book on the operator's overview (`/admin/books`): every stage after "Make my book", in one row. */
+export const OrderedBook = Schema.Struct({
+  bookId: Schema.String,
+  title: Schema.String,
+  familyName: Schema.String,
+  bookStatus: Schema.String,
+  stage: BookStage,
+  /** What is happening now, in a few words. */
+  label: Schema.String,
+  /** Who acts next: the family, the operator, Lifestory's own tasks, the printer, the carrier; null once done. */
+  waitingOn: Schema.NullOr(Schema.Literals(["family", "operator", "lifestory", "printer", "carrier"])),
+  /** Why the operator should look now; null when nothing needs them. */
+  attention: Schema.NullOr(Schema.String),
+  order: Schema.Struct({
+    /** `book_order.status`, owned by payment (D64): `awaiting_payment`, `paid`, or `placed` (settled by hand). */
+    status: Schema.String,
+    priceCents: Schema.Number,
+    currency: Schema.String,
+    format: Schema.String,
+    shippingSpeed: Schema.NullOr(Schema.String),
+    paidAt: Schema.NullOr(Schema.String),
+    createdAt: Schema.String,
+  }),
+  /** When the family approved the proof that prints; null before. */
+  proofApprovedAt: Schema.NullOr(Schema.String),
+  reviewedAt: Schema.NullOr(Schema.String),
+  print: Schema.NullOr(
+    Schema.Struct({
+      status: PrintStatus,
+      provider: Schema.String,
+      providerJobId: Schema.NullOr(Schema.String),
+      providerStatus: Schema.NullOr(Schema.String),
+      message: Schema.NullOr(Schema.String),
+      trackingUrls: Schema.Array(Schema.String),
+      cost: Schema.NullOr(Schema.Struct({ currency: Schema.String, total: Schema.String })),
+      submittedAt: Schema.NullOr(Schema.String),
+      shippedAt: Schema.NullOr(Schema.String),
+    }),
+  ),
+  /** The latest change to the book, its order or its print order. */
+  updatedAt: Schema.String,
+});
+export type OrderedBook = typeof OrderedBook.Type;

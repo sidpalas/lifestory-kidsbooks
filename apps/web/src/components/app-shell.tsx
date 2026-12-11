@@ -282,15 +282,18 @@ export function ShellPage({
   title,
   description,
   actions,
+  wide,
   children,
 }: {
   title: string;
   description?: string;
   actions?: React.ReactNode;
+  /** Room for a wide table on large screens. */
+  wide?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <main className="flex w-full max-w-4xl flex-col gap-6 p-4 sm:p-8">
+    <main className={`flex w-full ${wide ? "max-w-7xl" : "max-w-4xl"} flex-col gap-6 p-4 sm:p-8`}>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold">{title}</h1>

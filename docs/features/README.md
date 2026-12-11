@@ -60,7 +60,7 @@ Show the user the images from that directory; a PASS line with no evidence looke
 
 - [pdf-proof](pdf-proof.md): print-ready PDF proof that matches the editor. `verify proof`.
 - [printing](printing.md): a paid, approved book goes to the printer (Lulu, or the fake); the operator sees its
-  status, and a held one can be sent again (D63).
+  status, and a held one can be sent again (D63); `/admin/books` tracks every ordered book to delivery.
 
 ### Authoring (operator and authors)
 

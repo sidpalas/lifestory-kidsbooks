@@ -13,6 +13,13 @@ shipment emails the family's owners with tracking. `PRINT_PROVIDER` is `off` (th
 - `/review/<bookId>` (operator): after approval, the "Printing" part of the decision panel shows the payment status,
   the print order's status, product, job, cost and tracking, and "Send to the printer again" for an order that never
   reached the printer.
+- `/admin/books` (operator; linked from Admin): every ordered book in one list, with its stage (checkout, making,
+  family changes, our review, refused, printing, shipped, delivered), who it waits on, payment, proof approval, and
+  the print job, status, cost and tracking. Books needing the operator come first and are flagged: in review,
+  approved but unpaid or without an approved proof, held, rejected, cancelled or failed at the printer, a send that
+  gave up, no print order an hour after approval, or paid but refused. Filter by stage or "Needs you" and search
+  by title, family or print job; each title opens `/review/<bookId>`. The stage is read from the book, order, proof
+  and print order (`bookStage` in `packages/core/src/book-orders.ts`); nothing new is stored.
 - `POST /api/print/webhook`: Lulu's `PRINT_JOB_STATUS_CHANGED`, signed with the API secret; 401 otherwise.
 - `GET /__dev/print/<bookId>?status=shipped&tracking=<url>` (dev only): reports a status for the book's fake job.
 - Families see nothing new yet, apart from the shipping email.
@@ -26,6 +33,8 @@ shipment emails the family's owners with tracking. `PRINT_PROVIDER` is `off` (th
 
 - Unit tests: `packages/core/test/printing.test.ts` (product and page padding, both files, status order, webhook
   signatures, Lulu create, retry and refusal against a stand-in API).
+- `bookStage` cases in the same file; `e2e -- photo-book` (the overview flags the approved, hand-settled book and
+  opens its review) and `e2e -- families` (a parent gets not found).
 - By hand, with `PRINT_PROVIDER=fake`: approve such a book at `/review/<bookId>`, check `print_order` turns
   `submitted` with files under `families/<id>/print/`, then walk it with `/__dev/print`.
 

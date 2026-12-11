@@ -6,6 +6,8 @@ import { ConfigProvider, Effect, Layer } from "effect";
 import { decodePDFRawStream, PDFDocument, PDFRawStream, rgb } from "pdf-lib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { bookStage } from "../src/book-orders.ts";
+import type { PrintStatus } from "../src/contracts.ts";
 import { checkPrintReady } from "../src/print-ready.ts";
 import {
   canMovePrint,
@@ -311,5 +313,74 @@ describe("LuluPrintProvider", () => {
     createStatus = 503;
     await expect(submit(productFor(square, 4))).rejects.toMatchObject({ _tag: "PrintFailed", retryable: true });
     createStatus = 201;
+  });
+});
+
+const print = (status: PrintStatus, extra: { message?: string; canResend?: boolean } = {}) => ({
+  status,
+  message: extra.message ?? null,
+  canResend: extra.canResend ?? false,
+});
+
+describe("bookStage", () => {
+  const now = new Date("2026-12-11T12:00:00Z");
+  const approved = {
+    bookStatus: "approved",
+    orderStatus: "paid",
+    proofApproved: true,
+    reviewedAt: new Date("2026-12-11T11:30:00Z"),
+    print: null,
+  };
+
+  it("puts an open checkout before the book's own status, which stays a draft until paid", () => {
+    expect(bookStage({ ...approved, bookStatus: "draft", orderStatus: "awaiting_payment" }, now)).toMatchObject({
+      stage: "checkout",
+      waitingOn: "family",
+      attention: null,
+    });
+  });
+
+  it("asks the operator only for review, not while the family changes pages", () => {
+    expect(bookStage({ ...approved, bookStatus: "in_review" }, now)).toMatchObject({
+      stage: "review",
+      waitingOn: "operator",
+      attention: "Review the book",
+    });
+    expect(bookStage({ ...approved, bookStatus: "changes" }, now)).toMatchObject({ stage: "changes", attention: null });
+  });
+
+  it("flags an approved book that can't print: a hand-settled order, a held or given-up print order", () => {
+    expect(bookStage({ ...approved, orderStatus: "placed" }, now).attention).toMatch(/placed, not paid/);
+    expect(bookStage({ ...approved, print: print("held", { message: "No print provider" }) }, now)).toMatchObject({
+      stage: "printing",
+      waitingOn: "operator",
+      attention: "No print provider",
+    });
+    expect(bookStage({ ...approved, print: print("preparing", { canResend: true }) }, now).attention).toBe(
+      "Send it to the printer again",
+    );
+    expect(bookStage({ ...approved, print: print("preparing") }, now)).toMatchObject({
+      waitingOn: "lifestory",
+      attention: null,
+    });
+  });
+
+  it("gives a fresh approval an hour to make its print order", () => {
+    expect(bookStage(approved, now).attention).toBeNull();
+    expect(bookStage({ ...approved, reviewedAt: new Date("2026-12-11T10:59:00Z") }, now).attention).not.toBeNull();
+  });
+
+  it("follows the printer to the door", () => {
+    expect(bookStage({ ...approved, print: print("in_production") }, now)).toMatchObject({ waitingOn: "printer" });
+    expect(bookStage({ ...approved, print: print("shipped") }, now)).toMatchObject({
+      stage: "shipped",
+      waitingOn: "carrier",
+    });
+    expect(bookStage({ ...approved, print: print("delivered") }, now)).toMatchObject({
+      stage: "delivered",
+      waitingOn: null,
+      attention: null,
+    });
+    expect(bookStage({ ...approved, print: print("rejected") }, now).attention).toBe("Rejected by the printer");
   });
 });

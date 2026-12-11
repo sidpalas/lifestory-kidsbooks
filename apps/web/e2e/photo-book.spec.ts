@@ -604,6 +604,24 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     await expect.poll(() => photosOf(second), { timeout: 30_000 }).toBe(0);
     expect((await operator.page.request.get(src)).status()).toBe(404);
 
+    // The overview of ordered books: the approved book can't print from an order settled by hand, so it needs the
+    // operator and links to its review page; the refused one is done.
+    await operator.page.goto("/admin");
+    await operator.page.getByRole("link", { name: /Every ordered book/ }).click();
+    await operator.page.getByRole("link", { name: /^Needs you/ }).click();
+    const approvedRow = operator.page.locator(`[data-testid=ordered-book][data-book-id="${second}"]`);
+    await expect(approvedRow).toHaveAttribute("data-stage", "printing");
+    await expect(approvedRow.getByTestId("ordered-attention")).toContainText("won't print until it is");
+    await operator.page.getByRole("link", { name: /^Refused/ }).click();
+    await expect(operator.page.locator(`[data-testid=ordered-book][data-book-id="${bookId}"]`)).toHaveAttribute(
+      "data-attention",
+      "false",
+    );
+    await operator.page.getByRole("link", { name: /^Needs you/ }).click();
+    await approvedRow.getByRole("link", { name: "The Kite Day" }).click();
+    await expect(operator.page).toHaveURL(new RegExp(`/review/${second}$`));
+    await expect(operator.page.getByTestId("review-status")).toContainText("approved");
+
     // A draft left for a day goes whole with the sweep: its row and its photos.
     const third = await startBook(page, child, grownup);
     const [thirdRow] = await sql<{ family_id: string }>("select family_id from book where id = $1", [third]);

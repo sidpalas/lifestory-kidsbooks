@@ -29,6 +29,7 @@ import { Route as SetPasswordTokenRouteImport } from './routes/set-password.$tok
 import { Route as StoriesSlugRouteImport } from './routes/stories/$slug'
 import { Route as _devLogMeInEmailRouteImport } from './routes/[_][_]dev/log-me-in/$email'
 import { Route as _devPrintBookIdRouteImport } from './routes/[_][_]dev/print.$bookId'
+import { Route as FamilyAdminBooksRouteImport } from './routes/_family/admin_.books'
 import { Route as FamilyBooksIndexRouteImport } from './routes/_family/books/index'
 import { Route as FamilyStoriesIndexRouteImport } from './routes/_family/stories/index'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
@@ -138,6 +139,11 @@ const _devPrintBookIdRoute = _devPrintBookIdRouteImport.update({
   path: '/__dev/print/$bookId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FamilyAdminBooksRoute = FamilyAdminBooksRouteImport.update({
+  id: '/admin_/books',
+  path: '/admin/books',
+  getParentRoute: () => FamilyRoute,
+} as any)
 const FamilyBooksIndexRoute = FamilyBooksIndexRouteImport.update({
   id: '/books/',
   path: '/books/',
@@ -205,6 +211,7 @@ export interface FileRoutesByFullPath {
   '/author/': typeof AuthorIndexRoute
   '/__dev/log-me-in/$email': typeof _devLogMeInEmailRoute
   '/__dev/print/$bookId': typeof _devPrintBookIdRoute
+  '/admin/books': typeof FamilyAdminBooksRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/files/$': typeof ApiFilesSplatRoute
   '/api/print/webhook': typeof ApiPrintWebhookRoute
@@ -235,6 +242,7 @@ export interface FileRoutesByTo {
   '/author': typeof AuthorIndexRoute
   '/__dev/log-me-in/$email': typeof _devLogMeInEmailRoute
   '/__dev/print/$bookId': typeof _devPrintBookIdRoute
+  '/admin/books': typeof FamilyAdminBooksRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/files/$': typeof ApiFilesSplatRoute
   '/api/print/webhook': typeof ApiPrintWebhookRoute
@@ -267,6 +275,7 @@ export interface FileRoutesById {
   '/author/': typeof AuthorIndexRoute
   '/__dev/log-me-in/$email': typeof _devLogMeInEmailRoute
   '/__dev/print/$bookId': typeof _devPrintBookIdRoute
+  '/_family/admin_/books': typeof FamilyAdminBooksRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/files/$': typeof ApiFilesSplatRoute
   '/api/print/webhook': typeof ApiPrintWebhookRoute
@@ -299,6 +308,7 @@ export interface FileRouteTypes {
     | '/author/'
     | '/__dev/log-me-in/$email'
     | '/__dev/print/$bookId'
+    | '/admin/books'
     | '/api/auth/$'
     | '/api/files/$'
     | '/api/print/webhook'
@@ -329,6 +339,7 @@ export interface FileRouteTypes {
     | '/author'
     | '/__dev/log-me-in/$email'
     | '/__dev/print/$bookId'
+    | '/admin/books'
     | '/api/auth/$'
     | '/api/files/$'
     | '/api/print/webhook'
@@ -360,6 +371,7 @@ export interface FileRouteTypes {
     | '/author/'
     | '/__dev/log-me-in/$email'
     | '/__dev/print/$bookId'
+    | '/_family/admin_/books'
     | '/api/auth/$'
     | '/api/files/$'
     | '/api/print/webhook'
@@ -540,6 +552,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof _devPrintBookIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_family/admin_/books': {
+      id: '/_family/admin_/books'
+      path: '/admin/books'
+      fullPath: '/admin/books'
+      preLoaderRoute: typeof FamilyAdminBooksRouteImport
+      parentRoute: typeof FamilyRoute
+    }
     '/_family/books/': {
       id: '/_family/books/'
       path: '/books'
@@ -610,6 +629,7 @@ interface FamilyRouteChildren {
   FamilyAdminRoute: typeof FamilyAdminRoute
   FamilyPeopleRoute: typeof FamilyPeopleRoute
   FamilySharingRoute: typeof FamilySharingRoute
+  FamilyAdminBooksRoute: typeof FamilyAdminBooksRoute
   FamilyBooksIndexRoute: typeof FamilyBooksIndexRoute
   FamilyStoriesIndexRoute: typeof FamilyStoriesIndexRoute
 }
@@ -618,6 +638,7 @@ const FamilyRouteChildren: FamilyRouteChildren = {
   FamilyAdminRoute: FamilyAdminRoute,
   FamilyPeopleRoute: FamilyPeopleRoute,
   FamilySharingRoute: FamilySharingRoute,
+  FamilyAdminBooksRoute: FamilyAdminBooksRoute,
   FamilyBooksIndexRoute: FamilyBooksIndexRoute,
   FamilyStoriesIndexRoute: FamilyStoriesIndexRoute,
 }

@@ -272,6 +272,9 @@ test("only the operator reaches Admin; Studio no longer holds its tools", async 
   await expect(page.getByText(/not found/i)).toBeVisible();
   await expect(page.getByTestId("invite-family")).toHaveCount(0);
   await expect(page.getByTestId("authors")).toHaveCount(0);
+  await page.goto("/admin/books");
+  await expect(page.getByText(/not found/i)).toBeVisible();
+  await expect(page.getByTestId("ordered-books")).toHaveCount(0);
 
   // The operator: Admin sits under Studio in the sidebar and holds Families and Authors; Studio is for stories.
   await page.goto("/__dev/log-me-in/operator@lifestory.dev?returnTo=/");

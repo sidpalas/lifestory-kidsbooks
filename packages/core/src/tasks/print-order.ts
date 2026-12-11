@@ -459,7 +459,7 @@ export const printView = Effect.fn("printing.view")(function* (operator: Session
  * task sending it gave up (its retries ran out). One the provider rejected or cancelled is settled with the provider,
  * never by sending the book again from here.
  */
-const canResend = (order: typeof schema.printOrder.$inferSelect) =>
+export const canResend = (order: typeof schema.printOrder.$inferSelect) =>
   Effect.gen(function* () {
     if (order.providerJobId !== null) return false;
     if (order.status === "held") return true;

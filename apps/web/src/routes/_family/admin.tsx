@@ -34,9 +34,14 @@ export const Route = createFileRoute("/_family/admin")({
         description="Operator only: books to review, who can use Lifestory and who can write stories for it."
       >
         <section className="flex flex-col gap-3" aria-labelledby="admin-review">
-          <h2 id="admin-review" className="text-lg font-semibold">
-            Books to review
-          </h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="admin-review" className="text-lg font-semibold">
+              Books to review
+            </h2>
+            <Link to="/admin/books" className="text-sm underline">
+              Every ordered book: payment, printing, shipping
+            </Link>
+          </div>
           {queue.length === 0 ? (
             <p className="text-sm text-muted-foreground">No book is waiting for review.</p>
           ) : (
