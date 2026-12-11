@@ -760,9 +760,9 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   pages 2..n, plus blank pages up to what the binding needs. The cover is a spread: a blank back, and proof page 1 as
   the front, clipped at the fold. Both are stored under `families/<id>/print/<printOrderId>/` and sent as presigned
   URLs with their MD5s.
-- **When:** only once the book is `approved` and its `book_order` is `paid`, in `print.submit`, started both by
-  `book.release` after the approval and by payment once the order is paid (`startPrinting`). Whichever comes last
-  sends it. Payment owns `book_order` and refunds; printing owns `print_order` (one per book order) and never writes
+- **When:** only once the book is `approved` and its `book_order` is `paid`, in `print.submit`, started by
+  `book.release` after the approval, by payment once the order is paid, and by the first proof approval
+  (`startPrinting`). Whichever comes last sends it. Payment owns `book_order` and refunds; printing owns `print_order` (one per book order) and never writes
   `book_order`.
 - **Never twice:** the print order is unique per book order and claimed by one task. Its files go to keys derived
   from its ID, and Lulu is searched by our `external_id` before a job is made. Lulu's search finds a new job about a second after

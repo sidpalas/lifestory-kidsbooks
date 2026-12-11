@@ -2,7 +2,7 @@
 
 ## What it is
 
-Once the operator approves a book (D57) and payment marks its order paid, `print.submit` cuts two print files from the
+Once the operator approves a book (D57), payment marks its order paid, and a proof is approved, `print.submit` cuts two print files from the
 approved proof (an interior and a back-and-front cover spread) and sends them to the print provider (D63). The
 provider's status webhook moves the print order forward (submitted, in production, shipped, delivered), and a
 shipment emails the family's owners with tracking. `PRINT_PROVIDER` is `off` (the default: orders are held), `fake`

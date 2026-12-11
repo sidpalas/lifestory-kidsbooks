@@ -458,7 +458,7 @@ function Printing({ print, bookId }: { print: PrintView; bookId: string }) {
         <p className="font-medium">Printing</p>
         <p className="text-muted-foreground">
           {print.orderStatus === "paid"
-            ? "Paid: it goes to the printer in a moment."
+            ? "Paid: it goes to the printer as soon as the book has an approved proof."
             : `Not sent to the printer: the order isn't paid${print.orderStatus ? ` (${print.orderStatus})` : ""}.`}
         </p>
       </div>

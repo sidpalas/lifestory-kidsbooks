@@ -26,6 +26,7 @@ import { InvalidInput, NotFound } from "./errors.ts";
 import { requireFamilyAccess, roleCan } from "./families.ts";
 import { Jobs } from "./jobs.ts";
 import { ObjectStorage } from "./storage.ts";
+import { startPrinting } from "./tasks/print-order.ts";
 import { proofObjectKey, renderProof } from "./tasks/render-proof.ts";
 import { PROOF_TTL_MS } from "./tasks/sweep-storage.ts";
 
@@ -173,6 +174,13 @@ export const approveProof = Effect.fn("proofs.approve")(function* (userId: strin
       .set({ approvedAt: new Date(), approvedBy: userId })
       .where(and(eq(schema.proof.id, proofId), isNull(schema.proof.approvedAt))),
   );
+  // Printing needs an approved proof as well as an approved book and a paid order (D63); when the proof comes last,
+  // this is what sends the book.
+  const bookId = row.bookId;
+  const [order] = yield* Database.query((db) =>
+    db.select({ id: schema.bookOrder.id }).from(schema.bookOrder).where(eq(schema.bookOrder.bookId, bookId)),
+  );
+  if (order) yield* startPrinting(order.id, "proof");
 });
 
 /**

@@ -345,10 +345,10 @@ export const submitPrint = defineTask({
 
 /**
  * Starts sending a book order to the printer, once per trigger: `approved` (book.release, after the operator's
- * approval) and `paid` (payment, once the order is paid). Each is harmless before the other gate opens: the task
- * finds the book unapproved or the order unpaid and stops.
+ * approval), `paid` (payment, once the order is paid) and `proof` (the first proof approved). Each is harmless before
+ * the other gates open: the task finds the book unapproved, the order unpaid, or no approved proof, and stops.
  */
-export const startPrinting = (bookOrderId: string, trigger: "approved" | "paid") =>
+export const startPrinting = (bookOrderId: string, trigger: "approved" | "paid" | "proof") =>
   Jobs.use((jobs) =>
     jobs.spawn(submitPrint, { bookOrderId }, { idempotencyKey: `print.submit:${bookOrderId}:${trigger}` }),
   );
