@@ -663,7 +663,7 @@ export const currentConsent = Effect.fn("books.currentConsent")(function* (bookI
 
 // Outside the immutable manifests so published versions can opt in without a reimport. One figure bounds the cost.
 const samplePages: Record<string, string> = {
-  "story_dream_adventure:5": "p13",
+  "story_dream_adventure:5": "p06",
   "story_kite_day:1": "p02",
 };
 
