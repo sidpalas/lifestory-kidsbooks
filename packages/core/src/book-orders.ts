@@ -54,9 +54,9 @@ export const bookStage = (facts: StageFacts, now: Date): Stage => {
     case "refused":
       return stage(
         "refused",
-        "Refused; the family has our reasons",
+        facts.orderStatus === "refunded" ? "Refused and refunded" : "Refused; the family has our reasons",
         null,
-        paid ? "Paid for but refused: nothing will print" : null,
+        paid ? "Paid for but refused and not refunded: refund it in Stripe's dashboard" : null,
       );
   }
   // Approved: the printing gates (print.submit's) in the order it checks them.

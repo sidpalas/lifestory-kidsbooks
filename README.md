@@ -305,9 +305,9 @@ Register `<app origin>/api/print/webhook` for `PRINT_JOB_STATUS_CHANGED` in Lulu
 "Make my book" takes payment with Stripe Checkout (`packages/core/src/payments.ts`, D64): the parent picks a format,
 pays on Stripe's hosted page, and paying is what orders the book. The signed webhook `/api/stripe/webhook` and the
 parent's return to the book both settle the payment; settling twice is harmless. Every order is paid: there's no
-mode without payment (Sid, 2026-12-11), and `PAYMENT_PROVIDER` is no longer read. A live key (`sk_live_`, `rk_live_`) is refused unless `STRIPE_LIVE=enabled`. Refunds
-are made by hand in Stripe's dashboard (Sid, 2026-12-10); the app refunds by itself only a second payment for an order
-already paid.
+mode without payment (Sid, 2026-12-11), and `PAYMENT_PROVIDER` is no longer read. A live key (`sk_live_`, `rk_live_`) is refused unless `STRIPE_LIVE=enabled`. Refusing a
+paid book in review refunds it in full (Sid, 2026-12-12); if Stripe can't, Admin flags the order to refund by hand in
+Stripe's dashboard. The app also refunds a second payment for an order already paid.
 
 Production runs a **Stripe sandbox** (Sid, 2026-12-11): test cards only (4242 4242 4242 4242, any future date and
 CVC), nothing is charged. Its key and webhook signing secret are Railway variables on `web` only (the worker never

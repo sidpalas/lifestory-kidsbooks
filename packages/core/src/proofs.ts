@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 
 import { schema } from "@lifestory/db";
-import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 
@@ -62,9 +62,10 @@ const memberRole = (userId: string, familyId: string) =>
   ).pipe(Effect.map(([row]) => row?.role ?? null));
 
 /**
- * Keeps one draft proof of a book showing `content`, the book as it is now (Sid, 2026-12-11): when the book's newest
- * unapproved proof already shows it, nothing changes; otherwise a new proof is recorded and rendered, and the
- * unapproved proofs it replaces are deleted with their renders and PDFs. Approved proofs are never touched. Safe to
+ * Keeps one proof of a book showing `content`, the book as it is now (Sid, 2026-12-11): when one of the book's proofs
+ * already shows it (an approved one first, as after the operator sends the book back), nothing new is made; otherwise
+ * a new proof is recorded and rendered. Unapproved proofs that show anything else are deleted with their renders and
+ * PDFs; approved proofs are never touched. Safe to
  * repeat and to run at the same time as another change: the book's row is locked while proofs are compared, so the
  * same content never gets two proofs. `retry` replaces a proof of the same content that isn't ready, for a render
  * that failed.
@@ -83,20 +84,22 @@ export const refreshProof = Effect.fn("proofs.refresh")(function* (input: {
   const { proof, created, replaced } = yield* Database.query((db) =>
     db.transaction(async (tx) => {
       await tx.execute(sql`select 1 from book where id = ${input.bookId} for update`);
-      const drafts = await tx
+      const proofs = await tx
         .select({
           id: schema.proof.id,
           status: schema.proof.status,
           content: schema.proof.content,
           taskId: schema.proof.taskId,
+          approved: isNotNull(schema.proof.approvedAt),
         })
         .from(schema.proof)
-        .where(and(eq(schema.proof.bookId, input.bookId), isNull(schema.proof.approvedAt)))
-        .orderBy(desc(schema.proof.createdAt));
-      const same = drafts.find(
-        (draft) => sameProofContent(decode(draft.content), input.content) && !(input.retry && draft.status !== "ready"),
+        .where(eq(schema.proof.bookId, input.bookId))
+        .orderBy(sql`${schema.proof.approvedAt} is null`, desc(schema.proof.createdAt));
+      const same = proofs.find(
+        (candidate) =>
+          sameProofContent(decode(candidate.content), input.content) && !(input.retry && candidate.status !== "ready"),
       );
-      const stale = drafts.filter((draft) => draft !== same);
+      const stale = proofs.filter((candidate) => !candidate.approved && candidate !== same);
       if (stale.length > 0)
         await tx.delete(schema.proof).where(
           inArray(

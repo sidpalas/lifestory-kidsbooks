@@ -518,9 +518,15 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
 - **Send for review:** the parent approves a proof (D32), which sends the book for review in the same action, and only
   a proof of the book as it is (cast, text, chosen drawings) can be (Sid, 2026-11-25: separate approve and send steps
   were overkill). The operator's queue under `/admin` shows the approved sheets beside every page with the parent's
-  notes; the operator only decides, never changing the book (Sid, 2026-11-25; the redo is gone): refuses it with a
-  reason on the book, on pages, or both, emailed to the family and shown on the book, or approves it, which makes the approved proof the print file and spawns `book.release`, which deletes any photos kept
-  for review; a refusal deletes them too.
+  notes; the operator only decides, never changing the book (Sid, 2026-11-25; the redo is gone): approves it, which makes the approved proof the print file and spawns `book.release`, which deletes any photos kept
+  for review; sends it back for changes; or refuses it. Each decision but approval carries a reason on the book, on
+  pages, or both, emailed to the owners and shown on the book, and replaces the previous round's reasons.
+- **Send back for changes (Sid, 2026-12-12):** a fixable problem reopens the book to `changes` instead of ending it.
+  Each page with a reason gets one more change that doesn't count toward the 3 (`book_page.review_change`, `open`
+  until used), the proof remakes itself, and the parent approves it again to send the book back for review. An
+  approved proof that still matches the book is reused, keeping its first approval. Photos kept for review stay until
+  the final decision.
+- **Refuse (Sid, 2026-12-12):** ends the book, and on a paid order refunds it in full through Stripe (D64).
 - **Operator access:** the operator reads family books only through `reviewBook(bookId)` in `packages/core`, and
   sees the sheets and pages, and the photos beside the sheets only on a book whose parent opted in to photo review.
   There is no view log in v1; when reviewers beyond the founders join,
@@ -695,9 +701,12 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   signed `checkout.session.completed` webhooks. It doesn't model shipping rates, address or phone collection, customer details,
   payment intents, refunds, idempotency keys or delayed payment methods, so those need Stripe's test mode
   (`stripe listen`) before going live.
-- **Refunds (Sid, 2026-12-10):** by hand from Stripe's dashboard to start, including for a book the operator
-  refuses; the app never refunds on a decision. It refunds by itself only a payment that has nothing to pay for (a
-  second payment for an order already paid, or one for an order that's gone).
+- **Refunds (Sid, 2026-12-12, replacing refunds by hand from 2026-12-10):** refusing a paid book refunds it in full
+  (`refundOrder`, idempotency key `refund:order:<orderId>`) and marks the order `refunded` with `refunded_at`. If
+  Stripe fails or the order has no payment intent (the emulator gives none), the order stays `paid` and Admin flags
+  it to refund by hand in Stripe's dashboard. The app also refunds a payment that has nothing to pay for (a second
+  payment for an order already paid, or one for an order that's gone). Parents can't ask for a refund in the app.
+  Untested against Stripe itself: the emulator doesn't model refunds.
 - **Charged at the order** (as built; Sid weighed holding the card until approval, 2026-12-10): a card authorization
   lasts 7 days from "Make my book", shorter than page changes plus review can take.
 - **Open:** whether a paid order should raise D59's upload cap; Stripe Tax; updating the terms before a live account.

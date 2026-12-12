@@ -407,3 +407,39 @@ export const settleCheckout = Effect.fn("payments.settle")(function* (sessionId:
   yield* startPrinting(orderId, "paid");
   return { paid: true };
 });
+
+/**
+ * Refunds a book's order in full when the operator refuses the book (Sid, 2026-12-11) and marks it `refunded`. Safe to
+ * repeat: Stripe refunds once per idempotency key, and only a `paid` order changes. Answers whether the order is
+ * refunded. An order with no payment intent (the emulator's), or a refund Stripe fails, stays `paid` for a refund by
+ * hand, which Admin flags; the refusal itself stands either way.
+ */
+export const refundOrder = Effect.fn("payments.refundOrder")(function* (bookId: string) {
+  const [order] = yield* Database.query((db) =>
+    db
+      .select({
+        id: schema.bookOrder.id,
+        status: schema.bookOrder.status,
+        paymentIntentId: schema.bookOrder.paymentIntentId,
+      })
+      .from(schema.bookOrder)
+      .where(eq(schema.bookOrder.bookId, bookId)),
+  );
+  if (order?.status === "refunded") return true;
+  if (order?.status !== "paid" || !order.paymentIntentId) return false;
+  const { checkout } = yield* Payments;
+  const refunded = yield* checkout.refund(order.paymentIntentId, `refund:order:${order.id}`).pipe(
+    Effect.as(true),
+    Effect.catchDefect((cause) =>
+      Effect.logError(`refunding order ${order.id} failed; refund it by hand`, cause).pipe(Effect.as(false)),
+    ),
+  );
+  if (!refunded) return false;
+  yield* Database.query((db) =>
+    db
+      .update(schema.bookOrder)
+      .set({ status: "refunded", refundedAt: new Date() })
+      .where(and(eq(schema.bookOrder.id, order.id), eq(schema.bookOrder.status, "paid"))),
+  );
+  return true;
+});

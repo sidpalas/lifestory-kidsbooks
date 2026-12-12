@@ -11,8 +11,9 @@ from the same photos), "Draw again with another photo", a note that edits their 
 opted in to photo review, and draws every figure on every page from the approved sheets (`book.make`,
 `page.figure`). The parent then changes up to 3 pages, each with feedback chips and words and drawn twice (D62), keeping the
 original or either new version, approves a
-proof, which sends the book for review. The operator only decides: refuses the book with a reason on the book, on
-pages, or both, or approves it for print (`book.release`). Built on the fakes; the Dream Adventure import and a real-provider run are still to come.
+proof, which sends the book for review. The operator only decides: approves it for print (`book.release`), sends it
+back for changes with a reason on the book, on pages, or both (each noted page gets one more change), or refuses it,
+which refunds a paid order. Built on the fakes; the Dream Adventure import and a real-provider run are still to come.
 
 ## Routes and roles
 
@@ -52,9 +53,10 @@ pages, or both, or approves it for print (`book.release`). Built on the fakes; t
   parent's notes, the approved proof, and photos only on an opted-in book. Each character's photo, sheet and six
   expressions fit their card at any width. Each page shows as the approved proof prints it, drawing and text with the
   family's names and edits, and a paragraph the parent rewrote is flagged beside the story's wording, for the
-  content check without the PDF (Sid, 2026-11-25). The operator never changes the book (Sid, 2026-11-25): they approve it, or
-  refuse it with a reason on the book, under pages (`book_page.review_note`), or both, emailed to the owners. A reason
-  under a page turns approval off. The decision box stays in view beside the pages from 1024 px and comes after them
+  content check without the PDF (Sid, 2026-11-25). The operator never changes the book (Sid, 2026-11-25): they approve it, "Send back for changes", or
+  "Refuse and refund" ("Refuse the book" when unpaid), with a "Note to the family" on the book, under pages
+  (`book_page.review_note`), or both, emailed to the owners. A reason under a page turns approval off. A book sent
+  back shows the reasons in an amber box, and each noted page offers one more change beyond the 3. The decision box stays in view beside the pages from 1024 px and comes after them
   on a phone.
 
 ## Seed data
@@ -73,8 +75,9 @@ words, one with a chip alone), the chips stored and turned into the figure promp
 "Read your book" steps (no proof button, the last page leading back to the proof, the proof made by itself with the
 chosen drawings, a text edit replacing it with one that has the edit and the server refusing the replaced one, the card
 contained at 320 and 390 px, then "Approve and send for review"), the operator's character cards and decision contained at 320 and 390 px, the parent's rewritten text on the
-operator's page and flagged, a refusal
-with a page reason and a book note that the parent sees, operator approval, a second book opted in to photo review whose photos the operator sees and approval
+operator's page and flagged, a send-back
+with a page reason and a book note that the parent sees, the noted page redrawn once more beyond the 3 and the book
+approved and sent again, a refusal (not refunded on the emulator), operator approval, a second book opted in to photo review whose photos the operator sees and approval
 deletes, and the 24 h sweep of an abandoned draft. A second test covers the upload limits (D59): a refused request
 not counted, a refused photo counted, a burst sent at once of which exactly the limit is stored, a check task for each stored upload and none for a refused one (the 21st in 10 minutes), the total allowance
 with the message on the person's card, and that an unpaid order raises nothing while an approved book does. Other book specs start from a drawn book with `markDrawn`

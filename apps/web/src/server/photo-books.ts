@@ -181,7 +181,7 @@ export const decideBookFn = createServerFn({ method: "POST" })
     Schema.toStandardSchemaV1(
       Schema.Struct({
         bookId: Schema.String,
-        decision: Schema.Literals(["approve", "refuse"]),
+        decision: Schema.Literals(["approve", "return", "refuse"]),
         note: Note,
         pageNotes: Schema.optionalKey(Schema.Array(Schema.Struct({ pageId: Schema.String, note: Note }))),
       }),

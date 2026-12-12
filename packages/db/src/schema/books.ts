@@ -172,8 +172,16 @@ export const bookPage = pgTable(
     changeNote: text("change_note"),
     /** The feedback chips the parent picked for the change (`pageChangeChips`, D62). */
     changeChips: jsonb("change_chips").$type<ReadonlyArray<string>>().notNull().default([]),
-    /** The operator's note on this page when they refused the book (D57); the book's own note is `book.review_note`. */
+    /**
+     * The operator's note on this page when they refused the book or sent it back for changes (D57); the book's own
+     * note is `book.review_note`.
+     */
     reviewNote: text("review_note"),
+    /**
+     * A change the operator gave this page by sending the book back with a note on it (Sid, 2026-12-11): `open` until
+     * the parent uses it, then `used`. It doesn't count toward MAX_PAGE_CHANGES.
+     */
+    reviewChange: text("review_change"),
     ...timestamps,
   },
   (t) => [primaryKey({ columns: [t.bookId, t.pageId] })],
@@ -229,6 +237,8 @@ export const bookOrder = pgTable("book_order", {
   checkoutAttempt: integer("checkout_attempt").notNull().default(0),
   paymentIntentId: text("payment_intent_id"),
   paidAt: timestamp("paid_at", { withTimezone: true }),
+  /** When the app refunded the payment in full, on refusing the book; the status is then `refunded`. */
+  refundedAt: timestamp("refunded_at", { withTimezone: true }),
   payerEmail: text("payer_email"),
   /** Where to ship it, as Checkout collected it (`ShippingAddress` in packages/core/src/payments.ts). */
   shippingAddress: jsonb("shipping_address"),

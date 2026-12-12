@@ -349,6 +349,14 @@ describe("bookStage", () => {
     expect(bookStage({ ...approved, bookStatus: "changes" }, now)).toMatchObject({ stage: "changes", attention: null });
   });
 
+  it("flags a refused book only while its payment still needs refunding", () => {
+    expect(bookStage({ ...approved, bookStatus: "refused" }, now).attention).toMatch(/not refunded/);
+    expect(bookStage({ ...approved, bookStatus: "refused", orderStatus: "refunded" }, now)).toMatchObject({
+      label: "Refused and refunded",
+      attention: null,
+    });
+  });
+
   it("flags an approved book that can't print: a hand-settled order, a held or given-up print order", () => {
     expect(bookStage({ ...approved, orderStatus: "placed" }, now).attention).toMatch(/placed, not paid/);
     expect(bookStage({ ...approved, print: print("held", { message: "No print provider" }) }, now)).toMatchObject({

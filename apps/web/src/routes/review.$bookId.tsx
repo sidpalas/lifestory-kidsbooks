@@ -75,7 +75,7 @@ function Review() {
   const bookId = Route.useParams().bookId;
   const assetUrl = (asset: string) => `/api/files/${storyAssetKey(review.storyId, review.version, asset)}`;
   const inReview = flow.status === "in_review";
-  // The operator's reason per page, for a refusal; sent with the decision.
+  // The operator's reason per page, for sending the book back or refusing it; sent with the decision.
   const [pageNotes, setPageNotes] = useState<Record<string, string>>({});
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -96,7 +96,7 @@ function Review() {
       ? [{ pageId: page.pageId, number: index + 1, note: pageNotes[page.pageId]!.trim() }]
       : [],
   );
-  const decide = async (decision: "approve" | "refuse") => {
+  const decide = async (decision: Decision) => {
     setError(null);
     setPending(true);
     try {
@@ -105,8 +105,8 @@ function Review() {
           data: {
             bookId,
             decision,
-            note: decision === "refuse" ? note : "",
-            ...(decision === "refuse"
+            note: decision === "approve" ? "" : note,
+            ...(decision !== "approve"
               ? { pageNotes: notedPages.map((page) => ({ pageId: page.pageId, note: page.note })) }
               : {}),
           },
@@ -303,7 +303,7 @@ function Review() {
                     {inReview ? (
                       <textarea
                         aria-label={`What's wrong with page ${index + 1}`}
-                        placeholder="Only if refusing: what's wrong here"
+                        placeholder="Only if sending back or refusing: what's wrong here"
                         className="min-h-12 rounded-md border bg-transparent p-2 text-sm"
                         value={pageNotes[page.pageId] ?? ""}
                         maxLength={1000}
@@ -312,7 +312,7 @@ function Review() {
                     ) : (
                       state?.reviewNote && (
                         <p className="text-destructive" data-testid={`review-page-note-${page.pageId}`}>
-                          Refused: "{state.reviewNote}"
+                          {flow.status === "refused" ? "Refused" : "Sent back"}: "{state.reviewNote}"
                         </p>
                       )
                     )}
@@ -340,6 +340,8 @@ function Review() {
   );
 }
 
+type Decision = "approve" | "return" | "refuse";
+
 function Decision({
   print,
   bookId,
@@ -362,7 +364,7 @@ function Decision({
   notedPages: ReadonlyArray<number>;
   pending: boolean;
   error: string | null;
-  decide: (decision: "approve" | "refuse") => Promise<void>;
+  decide: (decision: Decision) => Promise<void>;
 }) {
   const box =
     "flex min-w-0 scroll-mt-4 flex-col gap-2 rounded-md border p-4 text-sm lg:sticky lg:top-4 lg:col-start-2 lg:row-start-2 lg:self-start";
@@ -383,7 +385,24 @@ function Decision({
       <>
         <h2 className="text-base font-semibold text-destructive">Refused</h2>
         {reviewNote && <p>Emailed to the family: "{reviewNote}"</p>}
+        {print.orderStatus === "refunded" ? (
+          <p data-testid="review-refund">Refunded in full.</p>
+        ) : (
+          print.orderStatus === "paid" && (
+            <p className="text-destructive" data-testid="review-refund">
+              Not refunded: refund it in Stripe's dashboard.
+            </p>
+          )
+        )}
         <p className="text-muted-foreground">Any notes on pages show under them.</p>
+      </>,
+    );
+  if (status === "changes" && reviewNote !== null)
+    return section(
+      <>
+        <h2 className="text-base font-semibold">Sent back for changes</h2>
+        <p>Emailed to the family: "{reviewNote}"</p>
+        <p className="text-muted-foreground">It comes back here when they approve their proof again.</p>
       </>,
     );
   if (status !== "in_review")
@@ -393,18 +412,19 @@ function Decision({
     <>
       <h2 className="text-base font-semibold">Your decision</h2>
       <p className="text-muted-foreground">
-        Approve it for print as the parent's proof shows it, or refuse it with a reason the family gets by email.
+        Approve it for print as the parent's proof shows it. Or say what's wrong, which the family gets by email, and
+        send it back for them to fix (each page with a note can be redrawn once more), or refuse it for good.
       </p>
       <Button className="w-fit" disabled={pending || notedPages.length > 0} onClick={() => void decide("approve")}>
         Approve for print
       </Button>
       {notedPages.length > 0 && (
-        <p className="text-xs text-muted-foreground">You wrote what's wrong on a page, so this is a refusal.</p>
+        <p className="text-xs text-muted-foreground">You wrote what's wrong on a page, so send it back or refuse it.</p>
       )}
       <label className="mt-2 flex flex-col gap-1">
-        <span>Or refuse: what's wrong with the book as a whole (emailed)</span>
+        <span>Or what's wrong with the book as a whole (emailed)</span>
         <textarea
-          aria-label="Refusal note"
+          aria-label="Note to the family"
           className="min-h-16 rounded-md border bg-transparent p-2"
           value={note}
           maxLength={1000}
@@ -414,9 +434,19 @@ function Decision({
       {notedPages.length > 0 && (
         <p data-testid="review-noted-pages">With your notes on page {notedPages.join(", ")}.</p>
       )}
-      <Button variant="outline" className="w-fit" disabled={pending || !reasons} onClick={() => void decide("refuse")}>
-        Refuse the book
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" disabled={pending || !reasons} onClick={() => void decide("return")}>
+          Send back for changes
+        </Button>
+        <Button
+          variant="outline"
+          className="text-destructive hover:text-destructive"
+          disabled={pending || !reasons}
+          onClick={() => void decide("refuse")}
+        >
+          {print.orderStatus === "paid" ? "Refuse and refund" : "Refuse the book"}
+        </Button>
+      </div>
       <Alert text={error} />
     </>,
   );

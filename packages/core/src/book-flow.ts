@@ -13,6 +13,7 @@ import {
   type BookFormat,
   consentStatements,
   LookChoices,
+  canChangePage,
   MAX_PAGE_CHANGES,
   MAX_SHEET_DRAWS,
   PAGE_CHANGE_VERSIONS,
@@ -29,7 +30,7 @@ import { requireFamilyAccess } from "./families.ts";
 import { figureRules } from "./figure.ts";
 import { Jobs } from "./jobs.ts";
 import { Mailer } from "./mailer.ts";
-import { Payments, startCheckout } from "./payments.ts";
+import { Payments, refundOrder, startCheckout } from "./payments.ts";
 import { releaseUpload, reserveUpload } from "./photo-uploads.ts";
 import { printIssues } from "./printing.ts";
 import { proofPageText, sameProofContent } from "./proofs.ts";
@@ -398,7 +399,8 @@ export const orderBook = Effect.fn("bookFlow.order")(function* (
 /**
  * A parent's change to one page (D57): redraws its figures from the approved sheet with the parent's feedback, as two
  * new versions, 2 and 3 (D62): the chips they picked, each a fixed instruction, then their own words. At most 3 pages
- * per book, once each; the parent then keeps the original or either new version. The chips are stored with the change.
+ * per book, once each, plus one more on each page the operator sent back with a note (`canChangePage`); the parent then
+ * keeps the original or either new version. The chips are stored with the change.
  */
 export const requestPageChange = Effect.fn("bookFlow.pageChange")(function* (
   userId: string,
@@ -423,15 +425,25 @@ export const requestPageChange = Effect.fn("bookFlow.pageChange")(function* (
   );
   const page = pages.find((candidate) => candidate.pageId === input.pageId);
   if (!page) return yield* new NotFound({ entity: "page", id: input.pageId });
-  if (page.latestVersion > 1) return yield* new InvalidInput({ message: "This page was changed already." });
-  if (pages.filter((candidate) => candidate.latestVersion > 1).length >= MAX_PAGE_CHANGES)
-    return yield* new InvalidInput({ message: `You've changed ${MAX_PAGE_CHANGES} pages, the most a book allows.` });
+  if (!canChangePage(page, pages))
+    return yield* new InvalidInput({
+      message:
+        page.latestVersion > 1
+          ? "This page was changed already."
+          : `You've changed ${MAX_PAGE_CHANGES} pages, the most a book allows.`,
+    });
   const versions = Array.from({ length: PAGE_CHANGE_VERSIONS }, (_, index) => page.latestVersion + 1 + index);
   // Only one change starts per page: the update matches only while the page is still unchanged.
   const [started] = yield* Database.query((db) =>
     db
       .update(schema.bookPage)
-      .set({ latestVersion: versions.at(-1)!, ready: false, changeNote: note || null, changeChips: chips })
+      .set({
+        latestVersion: versions.at(-1)!,
+        ready: false,
+        changeNote: note || null,
+        changeChips: chips,
+        ...(page.reviewChange === "open" ? { reviewChange: "used" } : {}),
+      })
       .where(
         and(
           eq(schema.bookPage.bookId, book.id),
@@ -519,11 +531,12 @@ export const sendForReview = Effect.fn("bookFlow.sendForReview")(function* (
       // The same lock as `refreshProof`: a change saved meanwhile either replaced this proof first, and it's gone, or
       // waits until the book is in review.
       await tx.execute(sql`select 1 from book where id = ${book.id} for update`);
-      const [draft] = await tx
+      // An approved proof is never replaced, so one the parent approved before we sent the book back can go again.
+      const [current] = await tx
         .select({ id: schema.proof.id })
         .from(schema.proof)
-        .where(and(eq(schema.proof.id, input.proofId), isNull(schema.proof.approvedAt)));
-      if (!draft) return false;
+        .where(eq(schema.proof.id, input.proofId));
+      if (!current) return false;
       const [moved] = await tx
         .update(schema.book)
         .set({ status: "in_review" })
@@ -533,7 +546,8 @@ export const sendForReview = Effect.fn("bookFlow.sendForReview")(function* (
       await tx
         .update(schema.proof)
         .set({ approvedAt: new Date(), approvedBy: userId })
-        .where(eq(schema.proof.id, input.proofId));
+        // The first approval stays (D32).
+        .where(and(eq(schema.proof.id, input.proofId), isNull(schema.proof.approvedAt)));
       return true;
     }),
   );
@@ -673,15 +687,17 @@ export const operatorCanReadBookFile = Effect.fn("bookFlow.operatorCanRead")(fun
 });
 
 /**
- * The operator approves the book for print, or refuses it (D57): only those two, never a change to it (Sid,
- * 2026-11-25). A refusal says why, on the book, on pages, or both; the notes are kept for the family and emailed to
- * its owners. Either way `book.release` deletes any photos kept for review.
+ * The operator decides (D57), and never changes the book (Sid, 2026-11-25): approves it for print; sends it back for
+ * changes with what to fix, which reopens page changes and gives each page with a note one more change (Sid,
+ * 2026-12-11); or refuses it, which ends it and refunds a paid order in full. Sending back and refusing say why, on the
+ * book, on pages, or both; the notes are kept for the family and emailed to its owners. A final decision runs
+ * `book.release`, which deletes any photos kept for review; sending back keeps them for the next review.
  */
 export const decideBook = Effect.fn("bookFlow.decide")(function* (
   operator: SessionUser,
   input: {
     readonly bookId: string;
-    readonly decision: "approve" | "refuse";
+    readonly decision: "approve" | "return" | "refuse";
     readonly note: string;
     readonly pageNotes?: ReadonlyArray<{ readonly pageId: string; readonly note: string }>;
   },
@@ -691,15 +707,15 @@ export const decideBook = Effect.fn("bookFlow.decide")(function* (
   yield* requireStatus(book, ["in_review"], "This book isn't waiting for review.");
   const note = input.note.trim();
   const pageNotes =
-    input.decision === "refuse"
-      ? (input.pageNotes ?? []).map((page) => ({ pageId: page.pageId, note: page.note.trim() })).filter((p) => p.note)
-      : [];
+    input.decision === "approve"
+      ? []
+      : (input.pageNotes ?? []).map((page) => ({ pageId: page.pageId, note: page.note.trim() })).filter((p) => p.note);
   const pageNumber = (pageId: string) => book.manifest.pages.findIndex((page) => page.pageId === pageId) + 1;
   const unknown = pageNotes.find((page) => pageNumber(page.pageId) === 0);
   if (unknown) return yield* new NotFound({ entity: "page", id: unknown.pageId });
-  if (input.decision === "refuse" && note.length === 0 && pageNotes.length === 0)
+  if (input.decision !== "approve" && note.length === 0 && pageNotes.length === 0)
     return yield* new InvalidInput({ message: "Say why, for the family: on the book, on a page, or both." });
-  const status = input.decision === "approve" ? ("approved" as const) : ("refused" as const);
+  const status = ({ approve: "approved", return: "changes", refuse: "refused" } as const)[input.decision];
   const decided = yield* Database.query((db) =>
     db.transaction(async (tx) => {
       const [moved] = await tx
@@ -708,41 +724,51 @@ export const decideBook = Effect.fn("bookFlow.decide")(function* (
         .where(and(eq(schema.book.id, book.id), eq(schema.book.status, "in_review")))
         .returning({ id: schema.book.id });
       if (!moved) return false;
+      // This decision's notes replace an earlier round's; a page sent back with a note gets one more change.
+      await tx.update(schema.bookPage).set({ reviewNote: null }).where(eq(schema.bookPage.bookId, book.id));
       for (const page of pageNotes)
         await tx
           .update(schema.bookPage)
-          .set({ reviewNote: page.note })
+          .set({ reviewNote: page.note, ...(input.decision === "return" ? { reviewChange: "open" } : {}) })
           .where(and(eq(schema.bookPage.bookId, book.id), eq(schema.bookPage.pageId, page.pageId)));
       return true;
     }),
   );
   if (!decided) return;
-  yield* Jobs.use((jobs) =>
-    jobs.spawn(releaseBook, { bookId: book.id }, { idempotencyKey: `book.release:${book.id}` }),
+  if (input.decision === "return") yield* refreshBookProof(book.id, { requestedBy: null });
+  else
+    yield* Jobs.use((jobs) =>
+      jobs.spawn(releaseBook, { bookId: book.id }, { idempotencyKey: `book.release:${book.id}` }),
+    );
+  if (input.decision === "approve") return;
+  const refunded = input.decision === "refuse" ? yield* refundOrder(book.id) : false;
+  const owners = yield* Database.query((db) =>
+    db
+      .select({ email: schema.user.email })
+      .from(schema.member)
+      .innerJoin(schema.user, eq(schema.user.id, schema.member.userId))
+      .where(and(eq(schema.member.organizationId, book.familyId), eq(schema.member.role, "owner"))),
   );
-  if (status === "refused") {
-    const owners = yield* Database.query((db) =>
-      db
-        .select({ email: schema.user.email })
-        .from(schema.member)
-        .innerJoin(schema.user, eq(schema.user.id, schema.member.userId))
-        .where(and(eq(schema.member.organizationId, book.familyId), eq(schema.member.role, "owner"))),
-    );
-    const link = yield* Auth.use((auth) => Effect.succeed(auth.appUrl(`/books/${book.id}`)));
-    yield* Effect.forEach(owners, ({ email }) =>
-      Mailer.use((mailer) =>
-        mailer.send({
-          to: email,
+  const link = yield* Auth.use((auth) => Effect.succeed(auth.appUrl(`/books/${book.id}`)));
+  const reasons = [
+    ...(note ? [note] : []),
+    ...pageNotes
+      .toSorted((a, b) => pageNumber(a.pageId) - pageNumber(b.pageId))
+      .map((page) => `Page ${pageNumber(page.pageId)}: ${page.note}`),
+  ].join("\n\n");
+  const message =
+    input.decision === "return"
+      ? {
+          subject: `A change to your book ${book.title}`,
+          text: `We reviewed ${book.title} and need a change before we print it:\n\n${reasons}\n\nOpen the book to make it${
+            pageNotes.length > 0 ? " (each page we noted can be redrawn once more)" : ""
+          }, then approve your proof again to send it back to us. Reply to this email with any questions.`,
+        }
+      : {
           subject: `About your book ${book.title}`,
-          text: `We reviewed ${book.title} and can't print it as it is:\n\n${[
-            ...(note ? [note] : []),
-            ...pageNotes
-              .toSorted((a, b) => pageNumber(a.pageId) - pageNumber(b.pageId))
-              .map((page) => `Page ${pageNumber(page.pageId)}: ${page.note}`),
-          ].join("\n\n")}\n\nReply to this email with any questions.`,
-          link,
-        }),
-      ),
-    );
-  }
+          text: `We reviewed ${book.title} and can't print it as it is:\n\n${reasons}\n\n${
+            refunded ? "We've refunded your payment in full; it reaches your card within 5 to 10 days. " : ""
+          }Reply to this email with any questions.`,
+        };
+  yield* Effect.forEach(owners, ({ email }) => Mailer.use((mailer) => mailer.send({ to: email, ...message, link })));
 });

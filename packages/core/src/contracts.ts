@@ -489,6 +489,21 @@ export const MAX_PAGE_CHANGES = 3;
 export const PAGE_CHANGE_VERSIONS = 2;
 
 /**
+ * Whether a page used one of the book's MAX_PAGE_CHANGES. The change the operator gives a page by sending the book back
+ * with a note on it (`reviewChange`) doesn't count: a page changed only that way has drawn exactly one change.
+ */
+export const countsAsPageChange = (page: { readonly latestVersion: number; readonly reviewChange: string | null }) =>
+  page.latestVersion > 1 && !(page.reviewChange === "used" && page.latestVersion === 1 + PAGE_CHANGE_VERSIONS);
+
+/** Whether the parent may change a page's drawing now: once each, MAX_PAGE_CHANGES a book, plus any change we gave it. */
+export const canChangePage = (
+  page: { readonly latestVersion: number; readonly reviewChange: string | null },
+  pages: ReadonlyArray<{ readonly latestVersion: number; readonly reviewChange: string | null }>,
+) =>
+  page.reviewChange === "open" ||
+  (page.latestVersion === 1 && pages.filter(countsAsPageChange).length < MAX_PAGE_CHANGES);
+
+/**
  * What a parent can say about a page's drawing (D62), each a fixed instruction for the figure prompt, so we learn which
  * feedback leads to a kept page. The likeness chips narrow "doesn't look like" to one thing; free text goes after.
  */
@@ -620,8 +635,10 @@ export const BookFlow = Schema.Struct({
       changeNote: Schema.NullOr(Schema.String),
       /** What the parent picked for the change (D62); empty for a change asked in words only. */
       changeChips: Schema.Array(PageChangeChip),
-      /** The operator's note on this page, from a refusal (D57). */
+      /** The operator's note on this page, from a refusal or from sending the book back (D57). */
       reviewNote: Schema.NullOr(Schema.String),
+      /** `open` while the page has the extra change sending the book back gave it, `used` after (D57). */
+      reviewChange: Schema.NullOr(Schema.String),
       versions: Schema.Array(
         Schema.Struct({ version: Schema.Number, layers: Schema.Array(Layer), clippedShare: Schema.Number }),
       ),

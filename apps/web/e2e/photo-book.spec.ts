@@ -657,15 +657,58 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     }
     await operator.page.setViewportSize({ width: 1280, height: 720 });
     const approve = operator.page.getByRole("button", { name: "Approve for print" });
-    const refuse = operator.page.getByRole("button", { name: "Refuse the book" });
+    const sendBack = operator.page.getByRole("button", { name: "Send back for changes" });
+    // The order was paid on the emulator, so refusing it refunds it.
+    const refuse = operator.page.getByRole("button", { name: "Refuse and refund" });
+    await expect(sendBack).toBeDisabled();
     await expect(refuse).toBeDisabled();
     await operator.page.getByLabel("What's wrong with page 2").fill("Her face is hidden by the kite.");
     await expect(approve).toBeDisabled();
     await expect(operator.page.getByTestId("review-noted-pages")).toContainText("page 2");
-    await operator.page.getByLabel("Refusal note").fill("Please choose another drawing for page 2.");
+    await operator.page.getByLabel("Note to the family").fill("Please choose another drawing for page 2.");
+    await operator.page.getByTestId("review-decision").scrollIntoViewIfNeeded();
+    await evidence(operator.page, "photo-review-decision");
+
+    // Sending it back reopens the book: the family sees what to fix, and page 2, though changed already and with all
+    // three changes used, can be redrawn once more. Its proof is the approved one until something changes.
+    await sendBack.click();
+    await expect(operator.page.getByTestId("review-decision")).toContainText("Sent back for changes");
+    expect(await sql("select status from book where id = $1", [bookId])).toEqual([{ status: "changes" }]);
+    await page.reload();
+    await expect(page.getByTestId("sent-back-note")).toHaveText("Please choose another drawing for page 2.");
+    await expect(page.getByTestId("sent-back-page-p02")).toHaveText("Page 2: Her face is hidden by the kite.");
+    await evidence(page, "photo-sent-back");
+    await strip.getByRole("button", { name: "Page 2" }).click();
+    await expect(page.getByTestId("page-review-change")).toContainText("Her face is hidden by the kite.");
+    await page.getByLabel("What to change on this page").fill("show her face");
+    await page.getByRole("button", { name: "Redraw this page" }).click();
+    const again = page.getByTestId("page-versions");
+    await expect(again).toBeVisible({ timeout: 60_000 });
+    await again
+      .getByRole("button", { name: /^Use new version/ })
+      .last()
+      .click();
+    expect(
+      await sql(
+        "select latest_version, chosen_version, review_change from book_page where book_id = $1 and page_id = 'p02'",
+        [bookId],
+      ),
+    ).toEqual([{ latest_version: 5, chosen_version: 5, review_change: "used" }]);
+    // The proof follows the new drawing; approving it sends the book back to review.
+    await expect(proof).toHaveAttribute("data-approved", "false", { timeout: 30_000 });
+    await expect(proof).toHaveAttribute("data-status", "ready", { timeout: 90_000 });
+    await proof.getByRole("button", { name: "Approve and send for review" }).click();
+    await expect(page.getByTestId("book-step")).toContainText("With our team");
+
+    // Then the operator refuses it for good, with the same kind of reasons.
+    await operator.page.reload();
+    await operator.page.getByLabel("What's wrong with page 2").fill("Her face is hidden by the kite.");
+    await operator.page.getByLabel("Note to the family").fill("Please choose another drawing for page 2.");
     await refuse.click();
     await expect(operator.page.getByTestId("review-status")).toContainText("refused");
     await expect(operator.page.getByTestId("review-page-note-p02")).toContainText("Her face is hidden by the kite.");
+    // The emulator gives no payment to refund, so the order stays paid and the page says to refund it by hand.
+    await expect(operator.page.getByTestId("review-refund")).toContainText("Not refunded");
     expect(
       await sql("select page_id, review_note from book_page where book_id = $1 and review_note is not null", [bookId]),
     ).toEqual([{ page_id: "p02", review_note: "Her face is hidden by the kite." }]);

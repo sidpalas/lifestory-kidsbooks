@@ -12,6 +12,8 @@ import {
   lookOf,
   type PhotoPose,
   photoPoses,
+  canChangePage,
+  countsAsPageChange,
   MAX_PAGE_CHANGES,
   MAX_SHEET_DRAWS,
   type PageChangeChip,
@@ -969,7 +971,7 @@ function FinishBook({ view, canEdit }: { view: BookView; canEdit: boolean }) {
   const { flow, manifest } = view;
   const navigate = useNavigate();
   const [list, setList] = useState<ProofList | null>(null);
-  const used = flow.pages.filter((page) => page.latestVersion > 1).length;
+  const used = flow.pages.filter(countsAsPageChange).length;
   const redrawing = flow.pages.filter((page) => !page.ready);
   const changed = flow.pages.filter((page) => page.latestVersion > 1);
   const proofs = list?.proofs ?? [];
@@ -1008,6 +1010,26 @@ function FinishBook({ view, canEdit }: { view: BookView; canEdit: boolean }) {
         before it's printed.
         {!canEdit && " Someone in your family who edits books does these."}
       </p>
+      {(flow.reviewNote || flow.pages.some((page) => page.reviewNote)) && (
+        <div
+          className="flex flex-col gap-1 rounded-md border-l-2 border-amber-500 bg-amber-50 p-3"
+          data-testid="sent-back"
+        >
+          <p className="font-medium">We sent your book back for a change:</p>
+          {flow.reviewNote && <p data-testid="sent-back-note">{flow.reviewNote}</p>}
+          {manifest.pages.flatMap((page, index) => {
+            const note = flow.pages.find((candidate) => candidate.pageId === page.pageId)?.reviewNote;
+            return note
+              ? [
+                  <p key={page.pageId} data-testid={`sent-back-page-${page.pageId}`}>
+                    <span className="font-medium">Page {index + 1}:</span> {note}
+                  </p>,
+                ]
+              : [];
+          })}
+          <p className="text-muted-foreground">Make the change below, then approve your proof again.</p>
+        </div>
+      )}
       <ol className="grid gap-2 lg:grid-cols-2" aria-label="Steps to finish your book">
         <Step n={1} title="Read every page" state={pagesState} testId="finish-pages">
           <p>
@@ -1076,13 +1098,15 @@ export function PageChange({ view, pageId, canEdit }: { view: BookView; pageId: 
   const [chips, setChips] = useState<ReadonlyArray<PageChangeChip>>([]);
   const { error, pending, run } = useStep();
   if (!page || view.flow.status !== "changes" || !canEdit) return null;
-  const used = view.flow.pages.filter((candidate) => candidate.latestVersion > 1).length;
+  const used = view.flow.pages.filter(countsAsPageChange).length;
+  // A page we sent back with a note can be redrawn once more, whatever it used before (D57).
+  const extra = page.reviewChange === "open";
   const index = view.manifest.pages.findIndex((candidate) => candidate.pageId === pageId);
   const names = [...new Set(pageFigures(view.manifest.pages[index]!).map((figure) => figure.slotId))]
     .map((slotId) => view.roles.find((role) => role.slotId === slotId)?.person.name)
     .filter(Boolean)
     .join(" or ");
-  if (page.latestVersion > 1) {
+  if (page.latestVersion > 1 && !extra) {
     if (!page.ready) return <p className="text-sm">Drawing two new versions of this page: {askedFor(page, names)}…</p>;
     return (
       <div className="flex flex-col gap-2 text-sm" data-testid="page-versions">
@@ -1124,7 +1148,7 @@ export function PageChange({ view, pageId, canEdit }: { view: BookView; pageId: 
       </div>
     );
   }
-  if (used >= MAX_PAGE_CHANGES) return null;
+  if (!canChangePage(page, view.flow.pages)) return null;
   const toggle = (id: PageChangeChip) =>
     setChips((current) =>
       current.includes(id)
@@ -1156,10 +1180,17 @@ export function PageChange({ view, pageId, canEdit }: { view: BookView; pageId: 
         }
       }}
     >
-      <p className="text-xs text-muted-foreground">
-        Change the drawing on this page ({MAX_PAGE_CHANGES - used} of {MAX_PAGE_CHANGES} left): we draw it twice more,
-        and you keep the one you like. For something wrong on every page, such as the hair, write to us instead.
-      </p>
+      {extra ? (
+        <p className="text-xs" data-testid="page-review-change">
+          We asked for a change here: "{page.reviewNote}". Redraw it once more (it doesn't count toward your{" "}
+          {MAX_PAGE_CHANGES}): we draw it twice, and you keep the one you like.
+        </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          Change the drawing on this page ({MAX_PAGE_CHANGES - used} of {MAX_PAGE_CHANGES} left): we draw it twice more,
+          and you keep the one you like. For something wrong on every page, such as the hair, write to us instead.
+        </p>
+      )}
       <div className="flex flex-wrap gap-2" role="group" aria-label="What's wrong with this drawing">
         {pageChangeChips.filter((option) => !("parent" in option)).map(chip)}
       </div>

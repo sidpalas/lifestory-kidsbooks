@@ -602,6 +602,7 @@ const bookPages = Effect.fn("books.pages")(function* (book: Effect.Success<Retur
         changeNote: row.changeNote,
         changeChips: row.changeChips as ReadonlyArray<PageChangeChip>,
         reviewNote: row.reviewNote,
+        reviewChange: row.reviewChange,
         versions,
       },
     ];
