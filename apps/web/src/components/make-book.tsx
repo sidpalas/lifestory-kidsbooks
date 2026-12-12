@@ -430,7 +430,7 @@ export function StoryCast({
               onClick={create}
               disabled={!hydrated || !everyoneNamed || making}
             >
-              {!printable ? "Preview with names" : books.length === 0 ? "Personalize for free" : "Make another copy"}
+              {!printable ? "Preview with names" : books.length === 0 ? "Create your characters" : "Make another copy"}
             </Button>
             {!everyoneNamed && <p className="text-xs text-muted-foreground">Name someone for every part first.</p>}
           </div>

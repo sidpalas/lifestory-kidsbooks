@@ -42,10 +42,10 @@ const castKiteDay = async (page: Page, hero: Person, grownup: Person) => {
 };
 
 /**
- * "Personalize for free", or "Make another copy" when the family already has a book of the story (D47): the seeded parent's
+ * "Create your characters", or "Make another copy" when the family already has a book of the story (D47): the seeded parent's
  * family keeps the books earlier tests and runs made.
  */
-const makeBook = (page: Page) => page.getByRole("button", { name: /^(Personalize for free|Make another copy)$/ });
+const makeBook = (page: Page) => page.getByRole("button", { name: /^(Create your characters|Make another copy)$/ });
 
 /** The image URLs of every page in the editor's page list, per page. */
 const pageSources = (page: Page) =>
@@ -373,28 +373,28 @@ test("a family with a book of the story is sent to it instead of silently making
     await page.goto("/stories/the-kite-day");
     await castKiteDay(page, ...people);
     await expect(page.getByTestId("story-books")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Personalize for free" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Create your characters" })).toBeEnabled();
     const storyUrl = page.url();
 
     // A second tab still shows the page from before the book existed.
     const stale = await context.newPage();
     await stale.goto(storyUrl);
     await castKiteDay(stale, ...people);
-    await expect(stale.getByRole("button", { name: "Personalize for free" })).toBeEnabled();
+    await expect(stale.getByRole("button", { name: "Create your characters" })).toBeEnabled();
 
-    await page.getByRole("button", { name: "Personalize for free" }).click();
+    await page.getByRole("button", { name: "Create your characters" }).click();
     await expect(page).toHaveURL(/\/books\/book_/);
     const bookPath = new URL(page.url()).pathname;
     await markDrawn(bookPath.split("/").at(-1)!);
 
-    // The stale tab's "Personalize for free" makes nothing: it says why and lists the book that exists now.
-    await stale.getByRole("button", { name: "Personalize for free" }).click();
+    // The stale tab's "Create your characters" makes nothing: it says why and lists the book that exists now.
+    await stale.getByRole("button", { name: "Create your characters" }).click();
     await expect(stale.getByRole("alert")).toHaveText(
       "Your family already has a book of The Kite Day, so no new one was made.",
     );
     await expect(stale.getByTestId("story-books")).toContainText("Your family already has a book of this story");
     await expect(stale.getByRole("link", { name: "Open our book" })).toHaveAttribute("href", bookPath);
-    await expect(stale.getByRole("button", { name: "Personalize for free" })).toHaveCount(0);
+    await expect(stale.getByRole("button", { name: "Create your characters" })).toHaveCount(0);
     await stale.close();
 
     // Home sends the family to that book too: the story's card opens it instead of offering another (D48).

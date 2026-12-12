@@ -75,7 +75,7 @@ const startBook = async (page: Page, child: string, grownup: string) => {
     await role.getByLabel("Name").fill(name);
     await role.getByLabel("Age").selectOption({ label: age });
   }
-  await page.getByRole("button", { name: /^(Personalize for free|Make another copy)$/ }).click();
+  await page.getByRole("button", { name: /^(Create your characters|Make another copy)$/ }).click();
   await page.waitForURL(/\/books\/book_/);
   return new URL(page.url()).pathname.split("/").pop()!;
 };

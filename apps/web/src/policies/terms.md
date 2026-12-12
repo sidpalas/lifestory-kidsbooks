@@ -19,7 +19,7 @@ every page. A person on our team reviews every book before it's printed.
 
 ## Ordering
 
-- Personalizing a book and previewing your characters is free. "Continue to checkout" opens Stripe. You place your order when you pay there.
+- You can preview your family's characters for free. "Continue to checkout" opens Stripe. You place your order when you pay there.
 - We ship only within the US. The book price includes standard shipping. If you choose faster shipping, checkout shows the extra charge and total before you pay.
 - After payment, we draw every page. You can request changes to drawings on up to 3 pages before you approve the proof.
 - Our team then reviews your book. We print and ship only after both approvals. If we refuse the book, we refund your payment in full.

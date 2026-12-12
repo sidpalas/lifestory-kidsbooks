@@ -68,7 +68,7 @@ export const layout = async (stack: Stack, report: Report, options: { story: str
       // Cast each role with a placeholder person of the first age it accepts.
       for (const role of await page.getByRole("list", { name: "Roles" }).getByRole("listitem").all())
         await role.getByLabel("Name").fill("Layout");
-      await page.getByRole("button", { name: "Personalize for free", exact: true }).click();
+      await page.getByRole("button", { name: "Create your characters", exact: true }).click();
     }
     await page.waitForURL(/\/books\/book_/);
     const views: Array<[string, string]> = [

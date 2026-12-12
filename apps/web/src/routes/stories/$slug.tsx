@@ -157,16 +157,17 @@ function StoryPreview() {
                       </div>
                       <ol className="list-decimal space-y-2 pl-5 marker:font-semibold">
                         <li>
-                          <strong>Preview for free.</strong> Add names and photos to see your family drawn as
-                          characters.
+                          <strong>See your characters for free.</strong> Upload photos to see how your family will look
+                          in the story.
                         </li>
                         <li>
-                          <strong>Pay at checkout.</strong> We then draw the full book. You can request changes to
-                          drawings on up to {MAX_PAGE_CHANGES} pages.
+                          <strong>Pay to create your book.</strong> After payment, we’ll illustrate every page with your
+                          family’s characters.
                         </li>
                         <li>
-                          <strong>Approve your proof.</strong> Our team reviews it next. We print and ship only after
-                          both approvals.
+                          <strong>Review before printing.</strong> Request changes to drawings on up to{" "}
+                          {MAX_PAGE_CHANGES} pages and approve your final proof. Our team reviews it before we print and
+                          ship.
                         </li>
                       </ol>
                     </>

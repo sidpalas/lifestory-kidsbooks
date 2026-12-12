@@ -18,7 +18,7 @@ which refunds a paid order. Built on the fakes; the Dream Adventure import and a
 ## Routes and roles
 
 - Story page: sample pages, roles, printable formats at Stripe's prices, shipping and both approvals come before the form.
-  "Personalize for free" starts a draft for owners and editors. Unprintable stories allow a names-only preview without photos or checkout.
+  "Create your characters" starts a draft for owners and editors. Unprintable stories allow a names-only preview without photos or checkout.
   Drafts with an older policy version ask for consent again before photos or checkout.
 - `/books/<id>`: the steps above the editor (`components/book/photo-book.tsx`): consent, a photo per role
   (`POST /api/books/<id>/photos`, resized to 1536 px in the browser; chosen with the button or dropped on that

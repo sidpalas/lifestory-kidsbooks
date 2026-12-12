@@ -73,6 +73,8 @@ test("the story page lays pages out as the book's spreads: the cover alone, then
       .getByTestId("book-page")
       .evaluateAll((els) => els.map((el) => el.parentElement!.parentElement!.getBoundingClientRect().toJSON()));
   const offer = page.getByTestId("book-offer");
+  await expect(offer).toContainText("See your characters for free.");
+  await expect(offer).toContainText("After payment, we’ll illustrate every page");
   await expect(offer).toContainText("Paperback: $39.00");
   await expect(offer).not.toContainText("Hardcover");
   await expect(offer).toContainText("Standard US shipping is included");
@@ -102,7 +104,7 @@ test("the story page lays pages out as the book's spreads: the cover alone, then
     }
   }
   await offer.getByRole("link").click();
-  await expect(page.getByRole("button", { name: "Personalize for free" })).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Create your characters" })).toBeInViewport();
 });
 
 test("story assets need a session and a story the user may read", async ({ page, request }) => {
