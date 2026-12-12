@@ -730,7 +730,7 @@ function PhotoReviewNote({ view, canEdit }: { view: BookView; canEdit: boolean }
 function PreviewStep({ view }: { view: BookView }) {
   const { flow, manifest } = view;
   const order = useStep();
-  // With payment on (D64) the order answers Checkout's URL; the book is ordered once the payment settles.
+  // The order answers Checkout's URL (D64); the book is ordered once the payment settles.
   const [format, setFormat] = useState<BookFormat>("paperback");
   const placeOrder = () =>
     order.run(async () => {
@@ -784,11 +784,8 @@ function PreviewStep({ view }: { view: BookView }) {
             Make my book
           </Button>
           <p className="text-xs text-muted-foreground">
-            "Make my book" places your order
-            {flow.formats.length > 0
-              ? ", once you've paid for it on the next page. Standard US shipping is included; faster costs extra"
-              : ""}
-            : we draw every page from these characters and delete the photos
+            "Make my book" places your order, once you've paid for it on the next page. Standard US shipping is
+            included; faster costs extra: we draw every page from these characters and delete the photos
             {flow.photoReview ? " once our team has reviewed the book" : ""}. You can then change up to{" "}
             {MAX_PAGE_CHANGES} pages. <Policies />
           </p>

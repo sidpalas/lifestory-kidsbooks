@@ -3,9 +3,12 @@ import { totalmem } from "node:os";
 
 import { defineConfig, devices } from "@playwright/test";
 
+import { emulatorCommand, emulatorEnv, emulatorPort, envFileStripeKeys } from "./apps/web/e2e/stripe-emulator.ts";
+
 // The end-to-end tests need Postgres and SeaweedFS running, migrated, and seeded
-// (`mise run infra:up db:migrate db:seed` or .agents/setup). Playwright starts the web app
-// and the worker itself, or reuses a web app already listening on port 3000.
+// (`mise run infra:up db:migrate db:seed` or .agents/setup). Playwright starts the web app, the worker and Vercel's
+// Stripe emulator itself, or reuses a web app already listening on port 3000 and an emulator on 4010. Every order is
+// paid there, as in production (D64).
 
 // Playwright sets FORCE_COLOR=1 for the web servers and test workers it starts; with NO_COLOR also
 // inherited (orbs set it), Node warns in every child that NO_COLOR is ignored. FORCE_COLOR wins anyway.
@@ -35,6 +38,12 @@ const port = Number(process.env.E2E_PORT ?? 3000);
 // Set once in the runner, so its test workers, which load this file again, agree on it.
 process.env.E2E_WORKER_VERSION ??= `e2e-${process.pid}`;
 const baseURL = `http://localhost:${port}`;
+const stripePort = emulatorPort(port);
+const overridden = envFileStripeKeys();
+if (overridden.length > 0)
+  throw new Error(
+    `.env sets ${overridden.join(", ")}, which mise loads over the Stripe emulator the e2e tests start; comment them out`,
+  );
 
 export default defineConfig({
   testDir: "apps/web/e2e",
@@ -50,9 +59,16 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [
     {
+      // Stateless enough to share: each run's sessions are its own. Its webhook reaches this run's web app.
+      command: emulatorCommand(stripePort, baseURL),
+      url: `http://localhost:${stripePort}/v1/prices`,
+      reuseExistingServer: true,
+      timeout: 30_000,
+    },
+    {
       command: "mise run dev:web",
       url: `${baseURL}/sign-in`,
-      env: { PORT: String(port), BETTER_AUTH_URL: baseURL },
+      env: { PORT: String(port), BETTER_AUTH_URL: baseURL, ...emulatorEnv(stripePort) },
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },

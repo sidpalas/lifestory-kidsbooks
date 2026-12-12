@@ -488,6 +488,7 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
 
 ### D57. "Make my book" is the order; then up to 3 page changes, then our review before print — Decided (Sid, 2026-11-24)
 
+- **Amended by D64 (Sid, 2026-12-11):** every order is paid through Stripe Checkout; the order settled by hand is gone.
 - **Amended by D62 (Sid, 2026-11-30):** a page change takes feedback chips as well as words, and draws two new
   versions; the parent keeps the original or either.
 - **The proof makes itself (Sid, 2026-12-11):** the parent no longer presses "Make a PDF proof". Once every page is
@@ -683,8 +684,11 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   "Payments (Stripe)". Tested end to end on the sandbox (2026-12-11): a US$39 paperback with faster shipping charged
   US$49 once, the order kept the address and phone, the book was drawn, reviewed and approved, and one print job went
   to the fake printer on GROUND_HD.
-- **Off by default:** `PAYMENT_PROVIDER=none` keeps D57's order at price 0, settled by hand, and is what production
-  runs. `PAYMENT_PROVIDER=stripe` reads each format's price from its Stripe Price (`STRIPE_PRICE_PAPERBACK`,
+- **Every order is paid (Sid, 2026-12-11):** the mode without payment (`PAYMENT_PROVIDER=none`, D57's order at price
+  0, settled by hand) is gone: it left orders `placed`, which never print, and only the e2e specs used it. They now
+  start the emulator and pay on its page; `mise run dev` and `verify` start it too, and mise.toml points local runs at
+  it. `PAYMENT_PROVIDER` is no longer read (Railway still sets it, harmlessly). Orders `placed` before payment stay as
+  they are, and Admin still flags them. Stripe reads each format's price from its Stripe Price (`STRIPE_PRICE_PAPERBACK`,
   `STRIPE_PRICE_HARDCOVER`), and the shipping speeds from `STRIPE_SHIPPING_RATE_STANDARD` and `_FASTER`, so they change in
   Stripe and the order snapshots them, and refuses a live key unless `STRIPE_LIVE=enabled`.
 - **Validated with Vercel's emulator** (`emulate` 0.15.0, `mise run dev:stripe`): Checkout sessions, the hosted page,

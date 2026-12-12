@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { fileURLToPath } from "node:url";
 
+import { emulatorCommand, emulatorEnv, emulatorPort } from "../../e2e/stripe-emulator.ts";
 import type { ConfigName } from "./commands.ts";
 import type { Report } from "./report.ts";
 
@@ -237,6 +238,21 @@ export const startStack = async (options: StartOptions, report: Report): Promise
       );
     else report.check("infra", true, "Postgres :5432 and SeaweedFS :8333 answer");
     const origin = `http://localhost:${options.port}`;
+    // Every book page reads its prices from Stripe (D64): locally, the emulator.
+    const stripePort = emulatorPort(options.port);
+    if (await portOpen(stripePort)) report.check("stripe", true, `reusing the Stripe emulator on :${stripePort}`);
+    else if (options.inspectOnly) report.check("stripe", false, `no Stripe emulator on :${stripePort}`);
+    else {
+      const emulator = await startProcess(
+        "Stripe emulator",
+        "sh",
+        ["-c", emulatorCommand(stripePort, origin)],
+        {},
+        /Ready/,
+      );
+      stops.push(() => stopProcess(emulator));
+      report.check("stripe", true, `started the Stripe emulator on :${stripePort}`);
+    }
     const before = await readHealth(origin);
     const stack =
       config === "dev"
@@ -295,6 +311,7 @@ const startDev = async (
     const web = await startProcess("dev web", "mise", ["run", "dev:web"], {
       PORT: String(port),
       BETTER_AUTH_URL: origin,
+      ...emulatorEnv(emulatorPort(port)),
     });
     stops.push(() => stopProcess(web));
     await waitFor(`the dev web app on ${origin}`, async () => (await readHealth(origin)) !== null, 120);
@@ -376,10 +393,12 @@ const startImage = async (options: StartOptions, origin: string, report: Report,
   const env = (extra: Record<string, string>) =>
     [
       ["--env-file", ".env"],
-      ...Object.entries({ DEV_LOGIN_ENABLED: "false", APP_VERSION: workerVersion, ...extra }).map(([k, v]) => [
-        "-e",
-        `${k}=${v}`,
-      ]),
+      ...Object.entries({
+        DEV_LOGIN_ENABLED: "false",
+        APP_VERSION: workerVersion,
+        ...emulatorEnv(emulatorPort(options.port)),
+        ...extra,
+      }).map(([k, v]) => ["-e", `${k}=${v}`]),
     ].flat();
   const running = (name: string, app: string) => containerImage(name) === `${imageId(app)} true`;
   const reuse =

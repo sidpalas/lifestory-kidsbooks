@@ -1,5 +1,5 @@
-// Payment for a book's order (D64): Stripe Checkout at "Make my book". `PAYMENT_PROVIDER=none` (the default) keeps
-// D57's order with no payment, settled by hand. Printing is not here: it reads `book_order` once the order is paid
+// Payment for a book's order (D64): Stripe Checkout at "Make my book", the only way a book is ordered: Stripe itself,
+// its test mode, or Vercel's emulator locally and in the e2e specs (`STRIPE_API_URL`). Printing is not here: it reads `book_order` once the order is paid
 // and the book approved (printing.ts).
 import { schema } from "@lifestory/db";
 import { and, eq } from "drizzle-orm";
@@ -77,8 +77,8 @@ export interface Checkout {
   readonly webhookSession: (body: string, signature: string | null) => Effect.Effect<string | null, InvalidInput>;
 }
 
-/** The payment provider, or null when orders aren't paid in the app. */
-export class Payments extends Context.Service<Payments, { readonly checkout: Checkout | null }>()(
+/** The payment provider. */
+export class Payments extends Context.Service<Payments, { readonly checkout: Checkout }>()(
   "@lifestory/core/Payments",
 ) {}
 
@@ -214,14 +214,13 @@ export const makeStripeCheckout = (options: {
   };
 };
 
-/** PAYMENT_PROVIDER picks payment: `none` (the default; D57's order, settled by hand) or `stripe`. */
+/**
+ * Stripe Checkout from the STRIPE_* settings. Locally they default to the emulator (mise.toml); production sets them on
+ * Railway. `PAYMENT_PROVIDER` is no longer read: an order is always paid (Sid, 2026-12-11).
+ */
 export const PaymentsLayer = Layer.effect(
   Payments,
   Effect.gen(function* () {
-    const provider = yield* Config.Literals(["none", "stripe"], "PAYMENT_PROVIDER").pipe(
-      Config.withDefault("none" as const),
-    );
-    if (provider === "none") return { checkout: null };
     const secretKey = Redacted.value(yield* Config.Redacted("STRIPE_SECRET_KEY"));
     const live = yield* Config.Literals(["enabled", "disabled"], "STRIPE_LIVE").pipe(
       Config.withDefault("disabled" as const),
@@ -252,14 +251,12 @@ const readFlag = (name: string, fallback: string) => Config.String(name).pipe(Co
  * Stripe and Lulu go live together. A live Stripe account with Lulu's sandbox takes real money for books that print
  * only in the sandbox; Lulu production with a Stripe sandbox prints real books, billed to us, for test payments. So
  * the web app and the worker refuse to start with exactly one of them live: Stripe is live with
- * `PAYMENT_PROVIDER=stripe` and `STRIPE_LIVE=enabled`, Lulu with `PRINT_PROVIDER=lulu` and `LULU_ENV=production`.
+ * `STRIPE_LIVE=enabled`, Lulu with `PRINT_PROVIDER=lulu` and `LULU_ENV=production`.
  * It reads only these flags, so the worker, which has no Stripe secrets, checks too.
  */
 export const LiveTogether = Layer.effectDiscard(
   Effect.gen(function* () {
-    const stripeLive =
-      (yield* readFlag("PAYMENT_PROVIDER", "none")) === "stripe" &&
-      (yield* readFlag("STRIPE_LIVE", "disabled")) === "enabled";
+    const stripeLive = (yield* readFlag("STRIPE_LIVE", "disabled")) === "enabled";
     const luluLive =
       (yield* readFlag("PRINT_PROVIDER", "off")) === "lulu" &&
       (yield* readFlag("LULU_ENV", "sandbox")) === "production";
@@ -362,7 +359,6 @@ export const startCheckout = Effect.fn("payments.startCheckout")(function* (
  */
 export const settleCheckout = Effect.fn("payments.settle")(function* (sessionId: string) {
   const { checkout } = yield* Payments;
-  if (!checkout) return { paid: false };
   const session = yield* checkout.retrieve(sessionId);
   if (!session.paid || !session.orderId) return { paid: false };
   const orderId = session.orderId;

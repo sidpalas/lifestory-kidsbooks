@@ -73,7 +73,7 @@ export const drawSheetFn = createServerFn({ method: "POST" })
   )
   .handler(({ data }) => respond((user) => drawSheet(user.id, data)));
 
-/** "Make my book": `checkoutUrl` is where to pay when payment is on (D64); null once the book is ordered. */
+/** "Make my book": `checkoutUrl` is where to pay (D64); null once the book is ordered. */
 export const OrderBookResult = ResultSchema(Schema.Struct({ checkoutUrl: Schema.NullOr(Schema.String) }), Failures);
 
 export const orderBookFn = createServerFn({ method: "POST" })
@@ -83,10 +83,7 @@ export const orderBookFn = createServerFn({ method: "POST" })
   .handler(({ data }) =>
     runEffect(
       OrderBookResult,
-      currentUser.pipe(
-        Effect.flatMap((user) => orderBook(user.id, data.bookId, data.format)),
-        Effect.map(({ checkoutUrl }) => ({ checkoutUrl })),
-      ),
+      currentUser.pipe(Effect.flatMap((user) => orderBook(user.id, data.bookId, data.format))),
     ),
   );
 

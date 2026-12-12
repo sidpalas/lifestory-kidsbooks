@@ -101,8 +101,11 @@ const addPhotos = async (page: Page, child: string, grownup: string, shareWithRe
   await drawEveryone(page, [child, grownup]);
 };
 
+/** "Make my book", then pays on the Stripe emulator's Checkout page (D64); coming back to the book settles the order. */
 const makeAndWait = async (page: Page) => {
   await page.getByRole("button", { name: "Make my book" }).click();
+  await page.getByRole("button", { name: /^Pay \$39/ }).click();
+  await page.waitForURL(/\/books\/book_[^?]*$/, { timeout: 30_000 });
   await expect(page.getByTestId("book-step").first()).toContainText("Read your book", { timeout: 90_000 });
 };
 
@@ -457,6 +460,13 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     // The order draws every page and deletes the photos (no photo review opted in).
     await makeAndWait(page);
     expect(await photosOf(bookId)).toBe(0);
+    // Paid on the emulator: the order keeps the price the parent saw, and the session that paid it.
+    expect(
+      await sql(
+        "select status, price_cents, format, checkout_session_id like 'cs_%' as session from book_order where book_id = $1",
+        [bookId],
+      ),
+    ).toEqual([{ status: "paid", price_cents: 3900, format: "paperback", session: true }]);
     // The cast then shows each role's approved sheet and the expressions drawn with it: the hero's from the last
     // round, the grown-up's first. The book keeps the same files the drawing stored; the order draws none.
     expect(
@@ -695,19 +705,18 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     await expect.poll(() => photosOf(second), { timeout: 30_000 }).toBe(0);
     expect((await operator.page.request.get(src)).status()).toBe(404);
 
-    // The overview of ordered books: the approved book can't print from an order settled by hand, so it needs the
-    // operator and links to its review page; the refused one is done.
+    // The overview of ordered books: the approved book is paid but was sent to review without an approved proof, so it
+    // needs the operator and links to its review page; the refused one was paid for, so it needs a refund (D64).
     await operator.page.goto("/admin");
     await operator.page.getByRole("link", { name: /^All \d+ ordered books$/ }).click();
     await operator.page.getByRole("link", { name: /^Needs you/ }).click();
     const approvedRow = operator.page.locator(`[data-testid=ordered-book][data-book-id="${second}"]`);
     await expect(approvedRow).toHaveAttribute("data-stage", "printing");
-    await expect(approvedRow.getByTestId("ordered-attention")).toContainText("won't print until it is");
+    await expect(approvedRow.getByTestId("ordered-attention")).toContainText("No approved proof");
     await operator.page.getByRole("link", { name: /^Refused/ }).click();
-    await expect(operator.page.locator(`[data-testid=ordered-book][data-book-id="${bookId}"]`)).toHaveAttribute(
-      "data-attention",
-      "false",
-    );
+    const refusedAttention = operator.page.locator(`[data-testid=ordered-book][data-book-id="${bookId}"]`);
+    await expect(refusedAttention).toHaveAttribute("data-attention", "true");
+    await expect(refusedAttention.getByTestId("ordered-attention")).toContainText("Paid for but refused");
     // Hiding it (a test order, say) moves it from every list to "Hidden", and nothing else about it changes.
     const refusedRow = operator.page.locator(`[data-testid=ordered-book][data-book-id="${bookId}"]`);
     await refusedRow.getByRole("button", { name: /^Hide / }).click();
@@ -855,18 +864,17 @@ test("an account's photo uploads are limited in bursts and in total, counting ev
     );
     await evidence(page, "upload-limit");
 
-    // An order isn't paid for yet (D57), so placing one raises nothing; a book the operator approved does.
+    // An order waiting for payment raises nothing; a book the operator approved does.
     const other = `book_limits_${id}`;
     await sql(
       `insert into book (id, family_id, story_version_id, title, status)
        select $2, family_id, story_version_id, title, 'ordered' from book where id = $1`,
       [bookId, other],
     );
-    await sql("insert into book_order (id, book_id, placed_by, price_cents, currency) values ($1, $2, $3, 0, 'USD')", [
-      `order_${id}`,
-      other,
-      userId,
-    ]);
+    await sql(
+      "insert into book_order (id, book_id, placed_by, price_cents, currency, status) values ($1, $2, $3, 3900, 'USD', 'awaiting_payment')",
+      [`order_${id}`, other, userId],
+    );
     expect((await upload("hero", "ordered.png")).status()).toBe(429);
     await sql("update book set status = 'approved' where id = $1", [other]);
     expect((await upload("hero", "approved.png")).status()).toBe(200);

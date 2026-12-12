@@ -204,8 +204,8 @@ export const bookPageArt = pgTable(
 );
 
 /**
- * "Make my book" (D57): the order, with the price as shown. Status `placed` when payment is settled by hand
- * (`PAYMENT_PROVIDER=none`); with Stripe (D64) `awaiting_payment` while Checkout is open, then `paid`. Print states
+ * "Make my book" (D57): the order, with the price as shown. With Stripe (D64) `awaiting_payment` while Checkout is open,
+ * then `paid`; `placed` only on orders from before payment, settled by hand. Print states
  * live in the printing tables, never here.
  */
 export const bookOrder = pgTable("book_order", {

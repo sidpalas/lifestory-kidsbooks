@@ -17,16 +17,13 @@ const stripeEnv = {
 };
 
 describe("PaymentsLayer", () => {
-  it("is off by default, and refuses a live key unless live charging is enabled", async () => {
-    const off = await payments({});
-    expect(Exit.isSuccess(off) && off.value.checkout).toBeNull();
+  it("needs Stripe's settings, and refuses a live key unless live charging is enabled", async () => {
+    expect(Exit.isFailure(await payments({}))).toBe(true);
     for (const key of ["sk_live_abc", "rk_live_abc"])
-      expect(Exit.isFailure(await payments({ PAYMENT_PROVIDER: "stripe", STRIPE_SECRET_KEY: key, ...stripeEnv }))).toBe(
-        true,
-      );
-    const test = await payments({ PAYMENT_PROVIDER: "stripe", STRIPE_SECRET_KEY: "sk_test_abc", ...stripeEnv });
+      expect(Exit.isFailure(await payments({ STRIPE_SECRET_KEY: key, ...stripeEnv }))).toBe(true);
+    const test = await payments({ STRIPE_SECRET_KEY: "sk_test_abc", ...stripeEnv });
     expect(Exit.isSuccess(test) && test.value.checkout).not.toBeNull();
-    const live = { PAYMENT_PROVIDER: "stripe", STRIPE_SECRET_KEY: "sk_live_abc", STRIPE_LIVE: "enabled", ...stripeEnv };
+    const live = { STRIPE_SECRET_KEY: "sk_live_abc", STRIPE_LIVE: "enabled", ...stripeEnv };
     expect(Exit.isSuccess(await payments(live))).toBe(true);
   });
 });
@@ -41,7 +38,7 @@ const starts = async (env: Record<string, string>) =>
   );
 
 describe("LiveTogether", () => {
-  const stripe = { PAYMENT_PROVIDER: "stripe", STRIPE_LIVE: "enabled" };
+  const stripe = { STRIPE_LIVE: "enabled" };
   const lulu = { PRINT_PROVIDER: "lulu", LULU_ENV: "production" };
 
   it("refuses exactly one of Stripe and Lulu live, whichever it is", async () => {
@@ -49,10 +46,9 @@ describe("LiveTogether", () => {
     expect(await starts({ ...stripe, ...lulu })).toBe(true);
     expect(await starts({ ...stripe, PRINT_PROVIDER: "lulu" })).toBe(false);
     expect(await starts({ ...stripe, PRINT_PROVIDER: "fake", LULU_ENV: "production" })).toBe(false);
-    expect(await starts({ ...lulu, PAYMENT_PROVIDER: "stripe" })).toBe(false);
-    expect(await starts({ ...lulu, STRIPE_LIVE: "enabled" })).toBe(false);
+    expect(await starts({ ...lulu, STRIPE_LIVE: "disabled" })).toBe(false);
     // The worker's environment: the flags without Stripe's secrets.
-    expect(await starts({ PAYMENT_PROVIDER: "stripe", STRIPE_LIVE: "disabled", PRINT_PROVIDER: "lulu" })).toBe(true);
+    expect(await starts({ STRIPE_LIVE: "disabled", PRINT_PROVIDER: "lulu" })).toBe(true);
   });
 });
 

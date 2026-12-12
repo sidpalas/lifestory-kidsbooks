@@ -14,7 +14,6 @@ export const Route = createFileRoute("/api/stripe/webhook")({
         serverRuntime().runPromise(
           Effect.gen(function* () {
             const { checkout } = yield* Payments;
-            if (!checkout) return new Response("Payments are off", { status: 404 });
             const body = yield* Effect.promise(() => request.text());
             const sessionId = yield* checkout.webhookSession(body, request.headers.get("stripe-signature"));
             if (sessionId) yield* settleCheckout(sessionId);

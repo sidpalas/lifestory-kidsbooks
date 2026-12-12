@@ -672,11 +672,9 @@ export const bookFlow = Effect.fn("books.flow")(function* (book: Effect.Success<
     photoReview: book.photoReview,
     consented: consents.length > 0,
     // Only formats the printer takes for this story (D63); a hardcover isn't offered until one prints.
-    formats: checkout
-      ? (yield* checkout.prices).filter(
-          (price) => printIssues(book.manifest.trim, book.manifest.pages.length, price.format).length === 0,
-        )
-      : [],
+    formats: (yield* checkout.prices).filter(
+      (price) => printIssues(book.manifest.trim, book.manifest.pages.length, price.format).length === 0,
+    ),
     likenessStatus: book.likenessStatus,
     likenesses,
     pages,

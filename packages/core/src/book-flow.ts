@@ -7,7 +7,7 @@ import { Effect, Schema } from "effect";
 
 import { Auth, type SessionUser } from "./auth.ts";
 import { composePage, pageText, resolveText } from "./book-format/index.ts";
-import { bookFlow, bookProofContent, loadBook, refreshBookProof, syncBookPeople } from "./books.ts";
+import { bookFlow, bookProofContent, loadBook, refreshBookProof } from "./books.ts";
 import { AppConfig } from "./config.ts";
 import {
   type BookFormat,
@@ -39,7 +39,6 @@ import {
   deleteBookPhotos,
   drawPage,
   drawLikenessSheet,
-  makeBook,
   photoObjectKey,
   releaseBook,
 } from "./tasks/photo-books.ts";
@@ -47,9 +46,6 @@ import {
 /** The longest photo the server takes; the browser resizes to at most 1536 px first (D56). */
 export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-
-/** The order's price without a payment provider (D57): settled by hand while the app is invite-only. */
-const ORDER_PRICE = { priceCents: 0, currency: "USD" } as const;
 
 const editableBook = Effect.fn("bookFlow.editable")(function* (userId: string, bookId: string) {
   const book = yield* loadBook(bookId);
@@ -378,9 +374,9 @@ export const drawSheet = Effect.fn("bookFlow.drawSheet")(function* (
 });
 
 /**
- * "Make my book" (D57): the order. Every sheet must be drawn; the order row records the price as shown. With a payment
- * provider (D64) it answers Checkout's URL instead, and the book is ordered once the payment settles
- * (`settleCheckout`).
+ * "Make my book" (D57): opens Stripe Checkout for the order (D64) and answers its URL, or null when nothing is left to
+ * pay; the book is ordered once the payment settles (`settleCheckout`). Every sheet must be drawn, and the printer must
+ * take the book.
  */
 export const orderBook = Effect.fn("bookFlow.order")(function* (
   userId: string,
@@ -388,39 +384,15 @@ export const orderBook = Effect.fn("bookFlow.order")(function* (
   format: BookFormat = "paperback",
 ) {
   const book = yield* editableBook(userId, bookId);
-  if (book.status !== "draft") return { ordered: false, checkoutUrl: null };
+  if (book.status !== "draft") return { checkoutUrl: null };
   if (book.likenessStatus !== "ready")
     return yield* new InvalidInput({ message: "Wait for the characters to be drawn first." });
   const { checkout } = yield* Payments;
   // Nobody pays for a book we can't print (D63): its size, pages and format must be ones the printer takes.
-  const issues = checkout ? printIssues(book.manifest.trim, book.manifest.pages.length, format) : [];
+  const issues = printIssues(book.manifest.trim, book.manifest.pages.length, format);
   if (issues.length > 0)
     return yield* new InvalidInput({ message: `We can't print this book yet: ${issues.join("; ")}.` });
-  if (checkout)
-    return {
-      ordered: false,
-      checkoutUrl: yield* startCheckout(checkout, { userId, bookId, title: book.title, format }),
-    };
-  const ordered = yield* Database.query((db) =>
-    db.transaction(async (tx) => {
-      const [moved] = await tx
-        .update(schema.book)
-        .set({ status: "ordered", orderedAt: new Date() })
-        .where(and(eq(schema.book.id, bookId), eq(schema.book.status, "draft")))
-        .returning({ id: schema.book.id });
-      if (!moved) return false;
-      await tx
-        .insert(schema.bookOrder)
-        .values({ id: `order_${crypto.randomUUID()}`, bookId, placedBy: userId, ...ORDER_PRICE });
-      return true;
-    }),
-  );
-  if (ordered) {
-    // The book's people join the family's (D61) once it's ordered, never from a draft.
-    yield* syncBookPeople(bookId, { ordered: true });
-    yield* Jobs.use((jobs) => jobs.spawn(makeBook, { bookId }, { idempotencyKey: `book.make:${bookId}` }));
-  }
-  return { ordered, checkoutUrl: null };
+  return { checkoutUrl: yield* startCheckout(checkout, { userId, bookId, title: book.title, format }) };
 });
 
 /**

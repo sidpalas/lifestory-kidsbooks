@@ -82,11 +82,11 @@ with the message on the person's card, and that an unpaid order raises nothing w
 
 ## Gotchas
 
-- Payment (D64) is off unless `PAYMENT_PROVIDER=stripe`: then "Make my book" opens Stripe Checkout and the book is
-  ordered once the payment settles (the webhook or the return to the book, whichever is first). Locally, run the
-  emulator (`mise run dev:stripe`, the `stripe` orb service) with the Stripe block of `.env.example`. Checkout sends
-  the parent back to `BETTER_AUTH_URL`, the orb portal in an orb. Turn it off again before `test:e2e`: the specs
-  expect the order without payment.
+- "Make my book" opens Stripe Checkout (D64) and the book is ordered once the payment settles (the webhook or the
+  return to the book, whichever is first). Locally that's Vercel's emulator (`mise run dev` starts it; the `stripe`
+  orb service), whose page has one "Pay $39" button. Checkout sends the parent back to `BETTER_AUTH_URL`, the orb
+  portal in an orb. The e2e specs start their own emulator and pay there, and refuse to run while `.env` sets a
+  `STRIPE_` setting other than `STRIPE_LIVE`.
 - Every photo the server stores counts toward the uploader's limits (D59, `photo_upload`): a burst per 10 minutes
   and a total that approved books raise. A test account that hits them: `delete from photo_upload where user_id = …`
   in a dev database.

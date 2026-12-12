@@ -18,6 +18,14 @@ _.path = ["{{config_root}}/node_modules/.bin"]
 # 0.79–0.89 GB RSS without it, 0.58–0.63 GB with it, in the same time (AGENTS.md, "Orb size"). Without the setting,
 # glibc raises the threshold by itself up to 32 MiB after the first large free, which is what kept the memory.
 MALLOC_MMAP_THRESHOLD_ = "131072"
+# Every order is paid through Stripe Checkout (D64), and every book page reads its prices: locally from Vercel's Stripe
+# emulator (`mise run dev:stripe`, the `stripe` orb service), unless the shell or .env sets these. Production images
+# have no mise; Railway sets them. For Stripe's test mode, set STRIPE_API_URL= (empty) and a test key (.env.example).
+STRIPE_API_URL = "{{ env.STRIPE_API_URL | default(value='http://localhost:4010') }}"
+STRIPE_SECRET_KEY = "{{ env.STRIPE_SECRET_KEY | default(value='sk_test_emulator') }}"
+STRIPE_WEBHOOK_SECRET = "{{ env.STRIPE_WEBHOOK_SECRET | default(value='whsec_emulator') }}"
+STRIPE_PRICE_PAPERBACK = "{{ env.STRIPE_PRICE_PAPERBACK | default(value='price_book') }}"
+STRIPE_PRICE_HARDCOVER = "{{ env.STRIPE_PRICE_HARDCOVER | default(value='price_book_hardcover') }}"
 
 # ---- Setup and infrastructure -------------------------------------------------
 
@@ -76,8 +84,8 @@ description = "Vercel's Stripe emulator on :4010 with the book's price and a web
 run = "emulate start --service stripe --port 4010 --seed fixtures/stripe/emulator.yaml"
 
 [tasks.dev]
-description = "Web app and worker together"
-depends = ["dev:web", "dev:worker"]
+description = "Web app, worker and the Stripe emulator together"
+depends = ["dev:web", "dev:worker", "dev:stripe"]
 
 [tasks.stack]
 description = "Whole local stack: infrastructure, migrations, seed, web app, and worker"

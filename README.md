@@ -304,8 +304,8 @@ Register `<app origin>/api/print/webhook` for `PRINT_JOB_STATUS_CHANGED` in Lulu
 
 "Make my book" takes payment with Stripe Checkout (`packages/core/src/payments.ts`, D64): the parent picks a format,
 pays on Stripe's hosted page, and paying is what orders the book. The signed webhook `/api/stripe/webhook` and the
-parent's return to the book both settle the payment; settling twice is harmless. `PAYMENT_PROVIDER=none` (the default)
-keeps the order without payment. A live key (`sk_live_`, `rk_live_`) is refused unless `STRIPE_LIVE=enabled`. Refunds
+parent's return to the book both settle the payment; settling twice is harmless. Every order is paid: there's no
+mode without payment (Sid, 2026-12-11), and `PAYMENT_PROVIDER` is no longer read. A live key (`sk_live_`, `rk_live_`) is refused unless `STRIPE_LIVE=enabled`. Refunds
 are made by hand in Stripe's dashboard (Sid, 2026-12-10); the app refunds by itself only a second payment for an order
 already paid.
 
@@ -316,9 +316,11 @@ calls Stripe); the price and shipping rate IDs are in `.railway/railway.ts`. The
 
 Locally, either:
 
-- **Vercel's emulator**, no account or network: `mise run dev:stripe` (or the `stripe` orb service) with the emulator
-  block of `.env.example`. It has no shipping rates, address, phone or refunds.
-- **The sandbox**: `STRIPE_SECRET_KEY` (a test key), the IDs from `mise run stripe:setup`, and the signing secret
+- **Vercel's emulator** (the default), no account or network: `mise run dev` starts it with the app (`mise run
+  dev:stripe` alone, or the `stripe` orb service), and mise.toml points the app at it. Every book page reads its
+  prices, so book pages fail while it's down. The e2e specs and `verify` start their own. It has no shipping rates,
+  address, phone or refunds.
+- **The sandbox**: `STRIPE_API_URL=` (empty), `STRIPE_SECRET_KEY` (a test key), the IDs from `mise run stripe:setup`, and the signing secret
   from `stripe listen --print-secret`; then `stripe listen --events
   checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.expired --forward-to
   localhost:3000/api/stripe/webhook` while you test. Stripe sends the parent back to `BETTER_AUTH_URL`.
