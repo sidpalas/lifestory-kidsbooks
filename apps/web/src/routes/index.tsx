@@ -2,7 +2,7 @@ import { NotAuthenticated, unwrapResult } from "@lifestory/core/contracts";
 import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { AppShell, ShellPage } from "~/components/app-shell";
-import { StoryList } from "~/components/family-library";
+import { FamilyDrafts, StoryList } from "~/components/family-library";
 import { Landing, landingHead } from "~/components/landing";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
@@ -39,16 +39,17 @@ function Home() {
   const data = Route.useLoaderData();
   if (!data.signedIn) throw new Error("Home renders only for signed-in visitors");
   const { shell, library } = data;
-  const { books, stories, canEdit } = library;
+  const { books, drafts, stories, canEdit } = library;
   const latest = books[0]; // The library lists books newest first.
   return (
     <AppShell shell={shell}>
       <ShellPage title="Home">
-        {canEdit && books.length === 0 && <NextStep />}
+        {canEdit && !books.length && !drafts.length && <NextStep />}
+        <FamilyDrafts drafts={drafts} />
         {latest && (
           <section className="flex flex-col gap-3" aria-labelledby="latest-book">
             <h2 id="latest-book" className="text-lg font-semibold">
-              Pick up where you left off
+              {drafts.length ? "Latest order" : "Pick up where you left off"}
             </h2>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
               <div className="min-w-0">
@@ -59,7 +60,7 @@ function Home() {
               </div>
               <Button asChild variant="outline" size="sm">
                 <Link to="/books/$bookId" params={{ bookId: latest.id }}>
-                  {canEdit ? "Edit words and print" : "Read"}
+                  {drafts.length ? "Open book" : canEdit ? "Edit words and print" : "Read"}
                 </Link>
               </Button>
             </div>
@@ -67,9 +68,9 @@ function Home() {
         )}
         <section className="flex flex-col gap-3" aria-labelledby="home-stories">
           <h2 id="home-stories" className="text-lg font-semibold">
-            {canEdit ? "Make a book" : "Stories"}
+            {canEdit && !drafts.length ? "Make a book" : "Stories"}
           </h2>
-          <StoryList stories={stories} books={books} canEdit={canEdit} />
+          <StoryList stories={stories} books={books} drafts={drafts} canEdit={canEdit} />
         </section>
       </ShellPage>
     </AppShell>

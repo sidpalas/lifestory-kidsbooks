@@ -4,7 +4,8 @@
 
 The navigation around every family page (D48): a sidebar with Home, Stories, Our books, People (D61), and Sharing (who can open
 the family's books: members and invitations); bottom tabs on phones. Who plays each role is entered per book (D56).
-Home shows a "Next step" card until the family has a book, then
+Home and Our books show owners and editors their active drafts first. Continue draft opens the same book with its saved cast, without creating a copy or extending its expiry. Viewers see only orders.
+Home shows a "Next step" card until the family has a draft or a book, then
 the newest book ("Pick up where you left off") and the stories. A story card shows the story's cover beside its
 title: the cover, always page 1 (the front of a printed book, the first page of a digital one), of its newest published version, with the illustrator's stock
 figures, as the story page draws it; nothing is generated for it. Each book in Our books shows its own cover the same
@@ -31,6 +32,8 @@ printer problems), then Families ("Invite a new family") and Authors (who can wr
 - A new account from `/__dev/log-me-in/<email>` has no books, so it shows the next-step card.
 
 ## Verify
+
+`mise run verify -- e2e -- photo-book -g 'Home and Our books'`: resume from both pages on desktop and phone, with multiple drafts, an order, expiry and viewer privacy.
 
 `mise run verify -- e2e -- smoke families books milestone1 stories`: signed-in identity and family name in the sidebar,
 stories on Home, each story card's cover (newest published version's cover page, desktop and 320 px), each book's cover in Our books (stock, chosen drawn page; desktop and 320 px; an outsider can't load it), Sharing at

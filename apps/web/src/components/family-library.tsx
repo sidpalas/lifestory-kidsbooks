@@ -1,6 +1,12 @@
 // The active family's books and the stories it can make books of: the lists on Home and on the
 // Stories and Our books pages of the app shell (D48).
-import { type BookSummary, type CoverThumbnail, type StoryListing, unwrapResult } from "@lifestory/core/contracts";
+import {
+  type BookDraft,
+  type BookSummary,
+  type CoverThumbnail,
+  type StoryListing,
+  unwrapResult,
+} from "@lifestory/core/contracts";
 import { Link, useHydrated, useRouter } from "@tanstack/react-router";
 
 import { layerSrc } from "~/components/book/BookPage";
@@ -42,6 +48,53 @@ function Cover({ cover, testId }: { cover: CoverThumbnail; testId: string }) {
         />
       ))}
     </div>
+  );
+}
+
+export function FamilyDrafts({ drafts }: { drafts: ReadonlyArray<BookDraft> }) {
+  const hydrated = useHydrated();
+  if (!drafts.length) return null;
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="drafts">
+      <h2 id="drafts" className="text-lg font-semibold">
+        Drafts
+      </h2>
+      <ul className="flex flex-col gap-2">
+        {drafts.map((draft) => (
+          <li
+            key={draft.id}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4"
+          >
+            <div className="min-w-0 wrap-anywhere">
+              <h3 className="font-semibold">{draft.title}</h3>
+              <p className="text-sm text-muted-foreground">With {draft.cast}</p>
+              <p className="mt-2 text-sm">Next: {draft.nextStep}</p>
+              <p className="text-xs text-muted-foreground">
+                Expires{" "}
+                <time dateTime={draft.expiresAt}>
+                  {new Date(draft.expiresAt).toLocaleString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                    timeZoneName: "short",
+                    timeZone: hydrated ? undefined : "UTC",
+                  })}
+                </time>
+              </p>
+            </div>
+            <Button asChild>
+              <Link to="/books/$bookId" params={{ bookId: draft.id }}>
+                Continue draft
+                <span className="sr-only">
+                  : {draft.title} with {draft.cast}
+                </span>
+              </Link>
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -107,10 +160,12 @@ export function FamilyBooks({ books, canEdit }: { books: ReadonlyArray<BookSumma
 export function StoryList({
   stories,
   books,
+  drafts = [],
   canEdit,
 }: {
   stories: ReadonlyArray<StoryListing>;
   books: ReadonlyArray<BookSummary>;
+  drafts?: ReadonlyArray<BookDraft>;
   canEdit: boolean;
 }) {
   return (
@@ -119,6 +174,7 @@ export function StoryList({
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-3" data-testid="stories">
       {stories.map((story) => {
         const ours = books.filter((book) => book.storySlug === story.slug);
+        const draft = drafts.find((book) => book.storySlug === story.slug);
         return (
           <li key={story.id} className="flex gap-3 rounded-md border bg-card p-3 sm:gap-4 sm:p-4">
             {story.cover && (
@@ -148,7 +204,13 @@ export function StoryList({
                 </p>
               )}
               <div className="mt-auto pt-1">
-                {ours.length === 1 ? (
+                {draft && !ours.length ? (
+                  <Button asChild size="sm" variant="outline">
+                    <Link to="/books/$bookId" params={{ bookId: draft.id }}>
+                      Continue draft
+                    </Link>
+                  </Button>
+                ) : ours.length === 1 ? (
                   <Button asChild size="sm">
                     <Link to="/books/$bookId" params={{ bookId: ours[0]!.id }}>
                       Open our book

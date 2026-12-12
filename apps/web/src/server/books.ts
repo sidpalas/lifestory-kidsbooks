@@ -19,6 +19,7 @@ import {
 // Personalized books. The domain logic and every family role check are in @lifestory/core (books.ts); these adapt
 // requests to it.
 import {
+  BookDraft,
   BookExists,
   BookSummary,
   BookView,
@@ -57,6 +58,7 @@ export const FamilyLibraryResult = ResultSchema(
     /** The people in the family's books, to pick for another book. */
     people: Schema.Array(CastPerson),
     books: Schema.Array(BookSummary),
+    drafts: Schema.Array(BookDraft),
     stories: Schema.Array(StoryListing),
   }),
   Schema.Union([NotAuthenticated, NotFound, Forbidden]),
@@ -68,12 +70,12 @@ export const getFamilyLibrary = createServerFn({ method: "GET" }).handler(() =>
     FamilyLibraryResult,
     Effect.gen(function* () {
       const { user, family } = yield* currentFamily;
-      const [people, { books, canEdit }, stories] = yield* Effect.all([
+      const [people, { books, drafts, canEdit }, stories] = yield* Effect.all([
         listCastPeople(user.id, family.id),
         listBooks(user.id, family.id),
         listPublishedStories(user.id),
       ]);
-      return { family: { id: family.id, name: family.name }, canEdit, people, books, stories };
+      return { family: { id: family.id, name: family.name }, canEdit, people, books, drafts, stories };
     }),
   ),
 );

@@ -16,7 +16,7 @@ export const PROOF_TTL_MS = 30 * DAY_MS;
 /** How long a book that was never ordered stays, with its photos and sheets (D57). */
 export const DRAFT_TTL_MS = DAY_MS;
 /** How long after its last Checkout a draft is kept past its TTL: longer than a session stays payable (1 h). */
-const CHECKOUT_GRACE_MS = 2 * 60 * 60 * 1000;
+export const CHECKOUT_GRACE_MS = 2 * 60 * 60 * 1000;
 /** How long an opted-in book keeps its photos for review after the order, at most (D56). */
 export const REVIEW_PHOTO_TTL_MS = 30 * DAY_MS;
 

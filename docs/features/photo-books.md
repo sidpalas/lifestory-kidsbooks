@@ -41,8 +41,8 @@ pages, or both, or approves it for print (`book.release`). Built on the fakes; t
   From the order on, each cast card shows that role's approved sheet as a thumbnail that opens it across the card,
   with the six expressions drawn with it underneath (sheets drawn before the expressions show alone), each with a
   full-size link, for every family member, viewers included; display only, never a printed page.
-- The draft book's photo, preview and order steps, then its page-change and review steps: owner and editor. Drafts
-  are hidden from Our books and from the story page's list of the family's books.
+- The draft book's photo, preview and order steps, then its page-change and review steps: owner and editor. They can
+  resume drafts from Home and Our books. The story page still counts only ordered books.
 - `/author/<storyId>` (D37), Photo style: the likeness level, "Storybook (recommended)" or "Faithful" (D62), stored
   as `photo.likeness`; choosing one moves the draft to prompt version `photo-hero-v4`, which reads it.
 - `/policies/terms`, `/policies/privacy`, `/policies/child-safety` (D58), public, from `apps/web/src/policies/*.md`

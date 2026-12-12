@@ -2,7 +2,7 @@ import { NotAuthenticated, unwrapResult } from "@lifestory/core/contracts";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import { ShellPage } from "~/components/app-shell";
-import { FamilyBooks } from "~/components/family-library";
+import { FamilyBooks, FamilyDrafts } from "~/components/family-library";
 import { FamilyLibraryResult, getFamilyLibrary } from "~/server/books";
 
 export const Route = createFileRoute("/_family/books/")({
@@ -15,13 +15,21 @@ export const Route = createFileRoute("/_family/books/")({
     }
   },
   component: function Books() {
-    const { books, canEdit } = Route.useLoaderData();
+    const { books, drafts, canEdit } = Route.useLoaderData();
     return (
       <ShellPage
         title="Our books"
-        description={canEdit ? "Open a book to edit its words and print a proof." : "The family's personalized books."}
+        description={
+          drafts.length
+            ? "Continue a draft before it expires."
+            : canEdit
+              ? "Open a book to edit its words and print a proof."
+              : "The family's personalized books."
+        }
       >
-        <FamilyBooks books={books} canEdit={canEdit} />
+        <FamilyDrafts drafts={drafts} />
+        {drafts.length && books.length ? <h2 className="text-lg font-semibold">Ordered books</h2> : null}
+        {(!drafts.length || books.length > 0) && <FamilyBooks books={books} canEdit={canEdit} />}
       </ShellPage>
     );
   },

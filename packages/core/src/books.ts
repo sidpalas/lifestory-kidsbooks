@@ -18,7 +18,7 @@ import {
 } from "./book-format/index.ts";
 import { agreementIssues, resolveText, tokenIssues } from "./book-format/text.ts";
 import { AppConfig } from "./config.ts";
-import type { BookFlow, BookRole, BookSummary, BookView, PrintStatus, ProofContent } from "./contracts.ts";
+import type { BookDraft, BookFlow, BookRole, BookSummary, BookView, PrintStatus, ProofContent } from "./contracts.ts";
 import {
   CastPerson,
   type FamilyPerson,
@@ -34,6 +34,7 @@ import { Payments } from "./payments.ts";
 import { familyPrintStage, printIssues } from "./printing.ts";
 import { proofSummaries, refreshProof, releaseDeletedProof } from "./proofs.ts";
 import { isOperatorSql, readableStoryVersion } from "./stories.ts";
+import { CHECKOUT_GRACE_MS, DRAFT_TTL_MS } from "./tasks/sweep-storage.ts";
 
 /** A person with the title only an adult has (`takesTitle`), so a child's never shows, prints or is stored. */
 const withTitleRule = (person: CastPerson): CastPerson =>
@@ -243,7 +244,7 @@ export const syncBookPeople = Effect.fn("books.syncPeople")(function* (
   );
 });
 
-/** The family's books, newest first, for any member. */
+/** Ordered books for any member, and separately, drafts only for editors. Both newest first. */
 export const listBooks = Effect.fn("books.list")(function* (userId: string, familyId: string) {
   const access = yield* requireFamilyAccess(userId, familyId, "read");
   const rows = yield* Database.query((db) =>
@@ -258,37 +259,57 @@ export const listBooks = Effect.fn("books.list")(function* (userId: string, fami
         version: schema.storyVersion.version,
         status: schema.book.status,
         name: schema.bookCast.name,
+        createdAt: schema.book.createdAt,
+        checkout: schema.bookOrder.updatedAt,
+        check: schema.bookLikeness.checkStatus,
+        drawing: schema.bookLikeness.drawing,
+        drawn: isNotNull(schema.bookLikeness.sheetKey),
       })
       .from(schema.book)
       .innerJoin(schema.storyVersion, eq(schema.storyVersion.id, schema.book.storyVersionId))
       .innerJoin(schema.story, eq(schema.story.id, schema.storyVersion.storyId))
       .leftJoin(schema.bookCast, eq(schema.bookCast.bookId, schema.book.id))
-      // Drafts are hidden until ordered (D57): the story page's button reopens one.
-      .where(and(eq(schema.book.familyId, familyId), ne(schema.book.status, "draft")))
-      .orderBy(asc(schema.book.createdAt), asc(schema.bookCast.slotId)),
+      .leftJoin(
+        schema.bookOrder,
+        and(eq(schema.bookOrder.bookId, schema.book.id), eq(schema.bookOrder.status, "awaiting_payment")),
+      )
+      .leftJoin(
+        schema.bookLikeness,
+        and(eq(schema.bookLikeness.bookId, schema.book.id), eq(schema.bookLikeness.slotId, schema.bookCast.slotId)),
+      )
+      .where(and(eq(schema.book.familyId, familyId), access.canEdit ? undefined : ne(schema.book.status, "draft")))
+      .orderBy(desc(schema.book.createdAt), asc(schema.bookCast.slotId)),
   );
-  const books = new Map<
-    string,
-    {
-      id: string;
-      title: string;
-      storyId: string;
-      storyVersionId: string;
-      storySlug: string;
-      storyTitle: string;
-      version: number;
-      status: string;
-      names: Array<string>;
+  const books = [];
+  const drafts: BookDraft[] = [];
+  const now = Date.now();
+  for (const roles of Map.groupBy(rows, (row) => row.id).values()) {
+    const { id, title, storySlug, storyId, storyVersionId, storyTitle, version, status, createdAt, checkout } =
+      roles[0]!;
+    const cast = roles
+      .map((role) => role.name)
+      .filter(Boolean)
+      .join(", ");
+    if (status !== "draft") {
+      books.push({ id, title, storySlug, storyId, storyVersionId, storyTitle, version, status, cast });
+      continue;
     }
-  >();
-  for (const row of rows) {
-    const { name: _, ...summary } = row;
-    const book = books.get(row.id) ?? { ...summary, names: [] };
-    if (row.name) book.names.push(row.name);
-    books.set(row.id, book);
+    // Don't offer a draft due for cleanup between sweeps, or shorten a pending Checkout's grace period.
+    const expiry = Math.max(createdAt.getTime() + DRAFT_TTL_MS, checkout ? checkout.getTime() + CHECKOUT_GRACE_MS : 0);
+    if (expiry <= now) continue;
+    const missing = roles.find(
+      (role) => !role.drawn && !role.drawing && role.check !== "checking" && role.check !== "passed",
+    );
+    const ready = roles.find((role) => !role.drawn && !role.drawing && role.check === "passed");
+    let nextStep = "Review your characters";
+    if (checkout) nextStep = "Review your order details";
+    else if (missing) nextStep = `Add a photo of ${missing.name}`;
+    else if (ready) nextStep = `Draw ${ready.name}`;
+    else if (roles.some((role) => role.drawing || role.check === "checking")) nextStep = "Check progress";
+    drafts.push({ id, title, storySlug, cast, nextStep, expiresAt: new Date(expiry).toISOString() });
   }
   // Each listed version's manifest once, and the chosen version's figures of the family's drawn pages.
-  const versionIds = [...new Set([...books.values()].map((book) => book.storyVersionId))];
+  const versionIds = [...new Set(books.map((book) => book.storyVersionId))];
   const [versions, art] = yield* Effect.all([
     versionIds.length === 0
       ? Effect.succeed([])
@@ -321,20 +342,18 @@ export const listBooks = Effect.fn("books.list")(function* (userId: string, fami
   ]);
   const manifests = new Map<string, StoryManifest>();
   for (const row of versions) manifests.set(row.id, yield* decodeStoryManifest(row.manifest).pipe(Effect.orDie));
-  const summaries: ReadonlyArray<BookSummary> = [...books.values()]
-    .toReversed()
-    .map(({ names, storyId, storyVersionId, ...book }) => {
-      const manifest = manifests.get(storyVersionId)!;
-      const story = { storyId, version: book.version };
-      // The cover page as drawn for the book, else the stock figures (D56).
-      const pageId = coverThumbnail(story, manifest)?.pageId;
-      const drawn = art.filter((row) => row.bookId === book.id && row.pageId === pageId);
-      const cover = coverThumbnail(story, manifest, (_figure, index) =>
-        drawn.length > 0 ? drawn.find((row) => row.figure === index)?.objectKey : undefined,
-      );
-      return { ...book, cast: names.join(", "), cover };
-    });
-  return { books: summaries, canEdit: access.canEdit };
+  const summaries: ReadonlyArray<BookSummary> = books.map(({ storyId, storyVersionId, ...book }) => {
+    const manifest = manifests.get(storyVersionId)!;
+    const story = { storyId, version: book.version };
+    // The cover page as drawn for the book, else the stock figures (D56).
+    const pageId = coverThumbnail(story, manifest)?.pageId;
+    const drawn = art.filter((row) => row.bookId === book.id && row.pageId === pageId);
+    const cover = coverThumbnail(story, manifest, (_figure, index) =>
+      drawn.length > 0 ? drawn.find((row) => row.figure === index)?.objectKey : undefined,
+    );
+    return { ...book, cover };
+  });
+  return { books: summaries, drafts, canEdit: access.canEdit };
 });
 
 /**
@@ -378,7 +397,7 @@ export const createBook = Effect.fn("books.create")(function* (
         .innerJoin(schema.storyVersion, eq(schema.storyVersion.id, schema.book.storyVersionId))
         .where(and(eq(schema.book.familyId, familyId), eq(schema.storyVersion.storyId, story.id)))
         .orderBy(desc(schema.book.createdAt));
-      // A draft of the story is reopened with this cast, not doubled (drafts are hidden from lists, D57).
+      // Submitting the story form again replaces the cast. Library links open the editor directly instead.
       const draft = books.find((book) => book.status === "draft");
       if (draft) {
         await tx.delete(schema.bookCast).where(eq(schema.bookCast.bookId, draft.id));

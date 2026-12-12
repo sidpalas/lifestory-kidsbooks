@@ -496,7 +496,10 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   still in `changes`. Approved proofs are never replaced or deleted by it.
 
 - **Book status:** `draft` → `ordered` → `making` → `changes` → `in_review` → `approved`, or `refused` with a note.
-  Drafts are hidden from Our books and from D47's list, and the sweep deletes a draft older than 24 h whole.
+  The sweep deletes a draft older than 24 h whole, subject to D64's Checkout grace period.
+- **Resuming drafts (Sid, 2026-12-12):** leaving a draft made Home suggest a first book and Our books look empty.
+  Both now show owners and editors unexpired drafts separately, with the next step and expiry, without photos.
+  Continue opens the existing book without resubmitting the cast. D47's order count still excludes drafts.
 - **The order:** "Make my book", with every sheet approved, records a `book_order` row (price snapshot, status; no
   payment provider yet, payment is settled by hand while the app is invite-only) and moves the book to `ordered`.
   `book.make` deletes the photos first, unless the parent opted in to photo review (D56), then draws every page from the approved sheets
@@ -1250,7 +1253,7 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
 
 ### D47. A family with a book of a story is sent to it; another copy is made only on purpose — Made (2026-11-20)
 
-- **Changed by D56–D57 (Sid, 2026-11-24):** draft books (before the order) aren't listed or counted.
+- **Changed by D56–D57:** the story page lists and counts only ordered books. Home and Our books list drafts separately (D57).
 - **Why (Sid):** "if someone clicks 'Make the book' they would not want to create a new copy of it. Perhaps if an
   instance of a book already exists in the family, we should warn the user about that and take them to the existing
   one rather than creating a new one with no mention of the existing one."
@@ -1276,6 +1279,7 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   step, family first); Sid chose the sidebar and kept the next-step card "at the top of the homepage during user
   onboarding, basically until they have added a character and made at least one book".
 - **Changed by D56 (Sid, 2026-11-24):** Our family and its pages are gone; each book holds who plays its roles.
+- **Changed by D57:** active drafts come before orders on Home and Our books and replace Home's first-book prompt for editors.
 - **What:** the sidebar lists Home, Stories, Our books, Our family, and Sharing, with
   the family switcher (only past one family, D3) at the top and who's signed in at the foot. Pages:
   `/` (Home), `/stories`, `/books`, `/family` (Our family: the people who star in the books, with its new and edit

@@ -3,7 +3,7 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 import { Effect } from "effect";
 
 import { someoneNew } from "./drawn.ts";
-import { expectContained } from "./layout.ts";
+import { expectContained, SCREEN_WIDTHS } from "./layout.ts";
 
 // A photo book end to end on the fakes (D56, D57, D58): consent, a photo per role with one refused by the check, each
 // person drawn when the parent asks, two notes that use the child's last drawings (then their photo can't change), the order (photos gone), three page changes kept or used, a proof, review and the
@@ -113,6 +113,94 @@ const signedIn = async (browser: Browser, email: string, path: string) => {
   return { context, page };
 };
 
+test("Home and Our books resume each draft separately from orders, only for editors", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const id = unique();
+  const { context, page } = await signedIn(browser, `resume-${id}@lifestory.dev`, "/");
+  try {
+    const first = await startBook(page, "Nora", "Sam");
+    const drafts = page.getByRole("region", { name: "Drafts" });
+    const cards = drafts.getByRole("listitem");
+    await page.getByRole("link", { name: /Home/ }).click();
+    await expect(cards).toHaveCount(1);
+    await expect(page.getByTestId("next-step")).toHaveCount(0);
+    await expect(cards).toContainText("Add a photo of Sam");
+    await expect(cards.locator("time")).toBeVisible();
+    await evidence(page, "draft-home");
+    await cards.getByRole("link").click();
+    await expect(page).toHaveURL(`/books/${first}`);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("link", { name: /Home/ }).click();
+    await page.getByRole("link", { name: /^(Our books|Books)$/ }).click();
+    await expect(cards).toHaveCount(1);
+    await expect(page.getByText(/No books yet/)).toHaveCount(0);
+    await evidence(page, "draft-books");
+    await cards.getByRole("link").click();
+    await expect(page).toHaveURL(`/books/${first}`);
+    await expect(page.getByLabel("I'm 18 or older.")).toBeVisible();
+
+    // The seed has one story. Stand in for a second draft and an ordered copy, with distinct casts.
+    const second = `book_second_${id}`;
+    const ordered = `book_ordered_${id}`;
+    await sql(
+      `insert into book (id, family_id, story_version_id, title, status)
+      select $2, family_id, story_version_id, 'A Windy Afternoon', 'draft' from book where id = $1
+      union all select $3, family_id, story_version_id, title, 'ordered'::book_status from book where id = $1`,
+      [first, second, ordered],
+    );
+    await sql(
+      `insert into book_cast (book_id, slot_id, name, pronouns, age)
+      select b.id, c.slot_id, case when c.slot_id = 'hero' then 'Ivy' else 'Alex' end, c.pronouns, c.age
+      from book_cast c cross join book b where c.book_id = $1 and b.id in ($2, $3)`,
+      [first, second, ordered],
+    );
+    await sql(`insert into book_likeness (book_id, slot_id, check_status) values ($1, 'grownup', 'passed')`, [second]);
+    for (const path of ["/", "/books"]) {
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto(path);
+        await expect(cards).toHaveCount(2);
+        await expect(cards.first()).toContainText("Add a photo of Ivy");
+        await expect(cards.last()).toContainText("Sam, Nora");
+        await expect(drafts.locator("img")).toHaveCount(0);
+        await expect(page.locator(`a[href="/books/${ordered}"]`).first()).toBeVisible();
+        await evidence(page, `mixed-${path === "/" ? "home" : "books"}-${width}`);
+        const target = width === 390 ? first : second;
+        await drafts.locator(`a[href="/books/${target}"]`).click();
+        await expect(page).toHaveURL(`/books/${target}`);
+      }
+    }
+    await page.goto("/books");
+    for (const width of SCREEN_WIDTHS) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectContained(cards.first());
+      await expectContained(cards.last());
+      await evidence(page, `drafts-${width}`);
+    }
+    expect(
+      await sql(
+        `select id from book where family_id = (select family_id from book where id = $1) and status = 'draft' order by created_at`,
+        [first],
+      ),
+    ).toEqual([{ id: first }, { id: second }]);
+    await sql("update book set created_at = now() - interval '25 hours' where id = $1", [first]);
+    await page.reload();
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText("Ivy");
+    await sql("update member set role = 'viewer' where organization_id = (select family_id from book where id = $1)", [
+      first,
+    ]);
+    for (const path of ["/", "/books"]) {
+      const response = await page.goto(path);
+      await expect(page.locator(`a[href="/books/${ordered}"]`).first()).toBeVisible();
+      await expect(drafts).toHaveCount(0);
+      expect(await response!.text()).not.toContain(second);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
 test("a parent puts the family into a book from photos, changes pages, and the operator reviews it", async ({
   browser,
 }) => {
@@ -124,7 +212,7 @@ test("a parent puts the family into a book from photos, changes pages, and the o
   try {
     const { page } = parent;
     const bookId = await startBook(page, child, grownup);
-    // A draft is hidden from the family's books until it's ordered (D57).
+    // A draft isn't an order (D57).
     expect((await sql("select status from book where id = $1", [bookId]))[0]).toEqual({ status: "draft" });
 
     // The check refuses a photo with two people near the camera, and says why.

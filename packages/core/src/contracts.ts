@@ -216,6 +216,16 @@ export const BookSummary = Schema.Struct({
 });
 export type BookSummary = typeof BookSummary.Type;
 
+export const BookDraft = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  storySlug: Schema.String,
+  cast: Schema.String,
+  nextStep: Schema.String,
+  expiresAt: Schema.String,
+});
+export type BookDraft = typeof BookDraft.Type;
+
 /** Who fills one role of a book: the person as entered, and as the text names them. */
 export const BookRole = Schema.Struct({
   slotId: Schema.String,
