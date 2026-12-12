@@ -2,6 +2,7 @@ import {
   activeFamily,
   AppConfig,
   Auth,
+  bookOffer,
   canAuthor,
   getStoryPreview,
   listBooks,
@@ -17,6 +18,7 @@ import {
   StoryManifest,
   StorySummary,
   FamilyMembership,
+  BookOffer,
   BookSummary,
   CastPerson,
   DataRetention,
@@ -90,6 +92,7 @@ const Rect = Schema.Tuple([Schema.Number, Schema.Number, Schema.Number, Schema.N
 
 export const StoryPreviewResult = ResultSchema(
   Schema.Struct({
+    offer: BookOffer,
     story: StorySummary,
     /** Archived by its author (D49): only the author sees it, and no book can be made of it. */
     archived: Schema.Boolean,
@@ -125,7 +128,8 @@ export const getStoryPreviewFn = createServerFn({ method: "GET" })
         const people = active ? yield* listCastPeople(user.id, active.id) : [];
         const { books, canEdit } = active ? yield* listBooks(user.id, active.id) : { books: [], canEdit: false };
         const preview = yield* getStoryPreview(user.id, data.slug);
-        return { ...preview, people, canEdit, books: books.filter((book) => book.storySlug === data.slug) };
+        const offer = yield* bookOffer(preview.manifest);
+        return { ...preview, offer, people, canEdit, books: books.filter((book) => book.storySlug === data.slug) };
       }),
     ),
   );

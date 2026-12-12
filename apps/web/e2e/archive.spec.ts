@@ -145,7 +145,7 @@ test("an author archives a story: families can't find it or make a book of it, e
     ).rejects.toThrow("is archived");
     await author.goto(`/stories/${slug}`);
     await expect(author.getByTestId("story-archived")).toContainText("Archived.");
-    await expect(author.getByRole("button", { name: /^(Make the book|Make another copy)$/ })).toHaveCount(0);
+    await expect(author.getByRole("button", { name: /^(Personalize for free|Make another copy)$/ })).toHaveCount(0);
     await expect(author.getByTestId("book-page").first()).toBeVisible();
 
     // 5. Restoring brings it back to families.

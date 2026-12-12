@@ -129,7 +129,7 @@ export const proof = async (stack: Stack, report: Report, options: { story: stri
       // A placeholder person in each role, of the first age it accepts.
       for (const role of await page.getByRole("list", { name: "Roles" }).getByRole("listitem").all())
         await role.getByLabel("Name").fill("Proof");
-      await page.getByRole("button", { name: "Make the book", exact: true }).click();
+      await page.getByRole("button", { name: "Personalize for free", exact: true }).click();
     }
     await page.waitForURL(/\/books\/book_/);
     const sheets = page.getByRole("region", { name: "All pages" }).getByTestId("book-page");

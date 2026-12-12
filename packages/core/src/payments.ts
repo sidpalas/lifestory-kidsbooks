@@ -56,6 +56,7 @@ export interface OrderPrice {
 
 /** What a payment provider does for an order. One implementation: Stripe, live, test mode or the emulator. */
 export interface Checkout {
+  readonly fasterShipping: boolean;
   /** Each format's price, read from the provider (and kept) so the order snapshots what the parent is charged. */
   readonly prices: Effect.Effect<ReadonlyArray<OrderPrice>>;
   readonly create: (input: {
@@ -158,6 +159,7 @@ export const makeStripeCheckout = (options: {
       throw error;
     });
   return {
+    fasterShipping: fasterRate !== null,
     prices: Effect.promise(() => (prices ??= readPrices())),
     create: (input) =>
       Effect.promise(() =>

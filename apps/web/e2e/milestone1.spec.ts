@@ -117,7 +117,7 @@ test("milestone 1: invite, family, viewer, a book and its cast, a text edit, an 
   await grown.getByLabel(/What the kids call them/).fill("Dad");
   await grown.getByLabel("Age").selectOption({ label: "Adult" });
   await evidence(owner, "m1-cast");
-  await owner.getByRole("button", { name: "Make the book" }).click();
+  await owner.getByRole("button", { name: "Personalize for free" }).click();
   await markShownBookDrawn(owner);
   await expect(owner).toHaveURL(/\/books\/book_/);
   const bookPath = new URL(owner.url()).pathname;

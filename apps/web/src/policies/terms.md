@@ -1,6 +1,6 @@
 # Terms of service
 
-Version 2026-11-30. These terms are for adults 18 and older. Lifestory is invite-only while we test it with
+Version 2026-12-12. These terms are for adults 18 and older. Lifestory is invite-only while we test it with
 friends and family. This text hasn't been reviewed by a lawyer yet, and we'll ask you to agree again when it changes.
 
 ## What Lifestory does
@@ -19,9 +19,10 @@ every page. A person on our team reviews every book before it's printed.
 
 ## Ordering
 
-- "Make my book" places your order. After it we draw every page, and you can change the drawing on up to 3 pages.
-- We review the book and either approve it for print or tell you why we can't print it.
-- While Lifestory is invite-only, we settle the price with you directly; nothing is charged in the app.
+- Personalizing a book and previewing your characters is free. "Continue to checkout" opens Stripe. You place your order when you pay there.
+- We ship only within the US. The book price includes standard shipping. If you choose faster shipping, checkout shows the extra charge and total before you pay.
+- After payment, we draw every page. You can request changes to drawings on up to 3 pages before you approve the proof.
+- Our team then reviews your book. We print and ship only after both approvals. If we refuse the book, we refund your payment in full.
 
 ## The stories
 

@@ -72,11 +72,14 @@ test("the story page lays pages out as the book's spreads: the cover alone, then
     page
       .getByTestId("book-page")
       .evaluateAll((els) => els.map((el) => el.parentElement!.parentElement!.getBoundingClientRect().toJSON()));
-  const section = (await page.getByRole("region", { name: "Pages" }).boundingBox())!;
-
-  // Desktop: the cover sits in the middle of its own row; page 2 meets page 3 at the gutter, side by side.
+  const offer = page.getByTestId("book-offer");
+  await expect(offer).toContainText("Paperback: $39.00");
+  await expect(offer).not.toContainText("Hardcover");
+  await expect(offer).toContainText("Standard US shipping is included");
+  await expect(offer).not.toContainText("faster shipping");
+  // Desktop: the cover sits beside the offer; page 2 meets page 3 at the gutter, side by side.
   const [cover, left, right] = await boxes();
-  expect(Math.abs(cover.x + cover.width / 2 - (section.x + section.width / 2))).toBeLessThan(2);
+  expect(cover.right).toBeLessThan((await offer.boundingBox())!.x);
   expect(left.y).toBeGreaterThan(cover.bottom);
   expect(right.y).toBeCloseTo(left.y, 0);
   expect(right.x).toBeCloseTo(left.right, 0);
@@ -86,6 +89,20 @@ test("the story page lays pages out as the book's spreads: the cover alone, then
   await expect.poll(async () => (await boxes())[2]!.y > (await boxes())[1]!.bottom).toBe(true);
   for (const box of await boxes()) expect(box.right).toBeLessThanOrEqual(390);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  for (const width of SCREEN_WIDTHS) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectContained(offer);
+    await expectContained(page.locator("#cast"));
+    await expect
+      .poll(async () => (await boxes())[2]!.bottom < (await page.locator("#cast").boundingBox())!.y)
+      .toBe(true);
+    if (process.env.E2E_SCREENSHOTS) {
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({ path: `${process.env.E2E_SCREENSHOTS}/offer-${width}.png`, fullPage: true });
+    }
+  }
+  await offer.getByRole("link").click();
+  await expect(page.getByRole("button", { name: "Personalize for free" })).toBeInViewport();
 });
 
 test("story assets need a session and a story the user may read", async ({ page, request }) => {

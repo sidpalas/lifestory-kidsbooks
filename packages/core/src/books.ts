@@ -20,12 +20,14 @@ import { agreementIssues, resolveText, tokenIssues } from "./book-format/text.ts
 import { AppConfig } from "./config.ts";
 import type { BookDraft, BookFlow, BookRole, BookSummary, BookView, PrintStatus, ProofContent } from "./contracts.ts";
 import {
+  bookFormats,
   CastPerson,
   type FamilyPerson,
   type PageChangeChip,
   PhotoCheckResult,
   type PhotoPose,
   photoPoses,
+  policyVersion,
 } from "./contracts.ts";
 import { Database } from "./database.ts";
 import { BookExists, InvalidInput, NotFound } from "./errors.ts";
@@ -281,7 +283,7 @@ export const listBooks = Effect.fn("books.list")(function* (userId: string, fami
       .orderBy(desc(schema.book.createdAt), asc(schema.bookCast.slotId)),
   );
   const books = [];
-  const drafts: BookDraft[] = [];
+  const draftRows = [];
   const now = Date.now();
   for (const roles of Map.groupBy(rows, (row) => row.id).values()) {
     const { id, title, storySlug, storyId, storyVersionId, storyTitle, version, status, createdAt, checkout } =
@@ -306,10 +308,10 @@ export const listBooks = Effect.fn("books.list")(function* (userId: string, fami
     else if (missing) nextStep = `Add a photo of ${missing.name}`;
     else if (ready) nextStep = `Draw ${ready.name}`;
     else if (roles.some((role) => role.drawing || role.check === "checking")) nextStep = "Check progress";
-    drafts.push({ id, title, storySlug, cast, nextStep, expiresAt: new Date(expiry).toISOString() });
+    draftRows.push({ id, title, storySlug, storyVersionId, cast, nextStep, expiresAt: new Date(expiry).toISOString() });
   }
   // Each listed version's manifest once, and the chosen version's figures of the family's drawn pages.
-  const versionIds = [...new Set(books.map((book) => book.storyVersionId))];
+  const versionIds = [...new Set([...books, ...draftRows].map((book) => book.storyVersionId))];
   const [versions, art] = yield* Effect.all([
     versionIds.length === 0
       ? Effect.succeed([])
@@ -342,6 +344,10 @@ export const listBooks = Effect.fn("books.list")(function* (userId: string, fami
   ]);
   const manifests = new Map<string, StoryManifest>();
   for (const row of versions) manifests.set(row.id, yield* decodeStoryManifest(row.manifest).pipe(Effect.orDie));
+  const drafts: BookDraft[] = draftRows.map(({ storyVersionId, ...draft }) => {
+    const manifest = manifests.get(storyVersionId)!;
+    return printableFormats(manifest).length ? draft : { ...draft, nextStep: "Preview with names" };
+  });
   const summaries: ReadonlyArray<BookSummary> = books.map(({ storyId, storyVersionId, ...book }) => {
     const manifest = manifests.get(storyVersionId)!;
     const story = { storyId, version: book.version };
@@ -609,18 +615,42 @@ const bookPages = Effect.fn("books.pages")(function* (book: Effect.Success<Retur
   });
 });
 
+const printableFormats = (manifest: StoryManifest) =>
+  bookFormats.filter((format) => printIssues(manifest.trim, manifest.pages.length, format).length === 0);
+
+/** Story previews and checkout offer the same printable formats at Stripe's prices. */
+export const bookOffer = Effect.fn("books.offer")(function* (manifest: StoryManifest) {
+  const { checkout } = yield* Payments;
+  const printable = printableFormats(manifest);
+  return {
+    formats: printable.length ? (yield* checkout.prices).filter((price) => printable.includes(price.format)) : [],
+    fasterShipping: checkout.fasterShipping,
+  };
+});
+
+export const currentConsent = Effect.fn("books.currentConsent")(function* (bookId: string) {
+  const { dataRetention } = yield* AppConfig;
+  const [consent] = yield* Database.query((db) =>
+    db
+      .select({ id: schema.consent.id, version: schema.consent.policyVersion })
+      .from(schema.consent)
+      .where(eq(schema.consent.bookId, bookId))
+      .orderBy(desc(schema.consent.createdAt))
+      .limit(1),
+  );
+  return consent?.version === policyVersion(dataRetention) ? consent : null;
+});
+
 /**
  * A book's photo-book state (D56, D57): likenesses and each drawn page's versions composed for BookPage.
  * Shared with the operator's review, which sees the same, photos included only on an opted-in book.
  */
 export const bookFlow = Effect.fn("books.flow")(function* (book: Effect.Success<ReturnType<typeof loadBook>>) {
-  const [likenessRows, poseRows, pages, consents, printRows] = yield* Effect.all([
+  const [likenessRows, poseRows, pages, consent, printRows] = yield* Effect.all([
     Database.query((db) => db.select().from(schema.bookLikeness).where(eq(schema.bookLikeness.bookId, book.id))),
     Database.query((db) => db.select().from(schema.bookPosePhoto).where(eq(schema.bookPosePhoto.bookId, book.id))),
     bookPages(book),
-    Database.query((db) =>
-      db.select({ id: schema.consent.id }).from(schema.consent).where(eq(schema.consent.bookId, book.id)),
-    ),
+    currentConsent(book.id),
     // One print order per book order, and one order per book. Only what the family sees (D63) is selected.
     Database.query((db) =>
       db
@@ -666,16 +696,12 @@ export const bookFlow = Effect.fn("books.flow")(function* (book: Effect.Success<
     });
   }
   const { dataRetention } = yield* AppConfig;
-  const { checkout } = yield* Payments;
   const flow: BookFlow = {
     status: book.status,
     retention: dataRetention,
     photoReview: book.photoReview,
-    consented: consents.length > 0,
-    // Only formats the printer takes for this story (D63); a hardcover isn't offered until one prints.
-    formats: (yield* checkout.prices).filter(
-      (price) => printIssues(book.manifest.trim, book.manifest.pages.length, price.format).length === 0,
-    ),
+    consented: consent !== null,
+    ...(yield* bookOffer(book.manifest)),
     likenessStatus: book.likenessStatus,
     likenesses,
     pages,

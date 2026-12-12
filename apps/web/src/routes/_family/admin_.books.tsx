@@ -1,4 +1,4 @@
-// Ordered books: the operator's overview of every book from "Make my book" to delivery (`listOrderedBooks` in
+// Ordered books: the operator's overview of every book from "Continue to checkout" to delivery (`listOrderedBooks` in
 // @lifestory/core): its stage, who acts next, what needs the operator, payment and printing, each linking to its
 // review page. A sortable table on wide screens, cards on phones. Like Admin, only the operator reaches it: anyone
 // else gets Forbidden from the server, so not found.

@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 
 import { markShownBookDrawn, someoneNew } from "./drawn.ts";
-import { expectContained, expectFieldsAligned } from "./layout.ts";
+import { expectContained, expectFieldsAligned, SCREEN_WIDTHS } from "./layout.ts";
 
 // Story authoring (D37), as an author does it: the operator lets an account author; the author starts a story, uploads
 // static fonts and sets text styles and the photo style (D56), defines a role with its outfit and stock sheet, lays out a
@@ -212,7 +212,23 @@ test("authoring: an invited author writes, checks, and publishes a story, and a 
   await someoneNew(role);
   await role.getByLabel("Name").fill(child);
   await role.getByLabel("Pronouns").selectOption("she/her");
-  await author.getByRole("button", { name: "Make the book" }).click();
+  // A cover alone can't print. The family can try names without uploading photos or starting checkout.
+  await expect(author.getByTestId("book-offer")).toContainText("can’t print it yet");
+  await expect(author.getByTestId("book-offer")).not.toContainText("checkout");
+  for (const width of SCREEN_WIDTHS) {
+    await author.setViewportSize({ width, height: 900 });
+    await expectContained(author.getByTestId("book-offer"));
+    await evidence(author, `preview-only-${width}`);
+  }
+  await author.setViewportSize({ width: 1440, height: 1000 });
+  await author.getByRole("button", { name: "Preview with names" }).click();
+  await expect(author.getByText("Preview only", { exact: true })).toBeVisible();
+  await expect(author.getByRole("button", { name: /Agree and add photos|Continue to checkout/ })).toHaveCount(0);
+  await author.getByRole("link", { name: /Home/ }).click();
+  const drafts = author.getByRole("region", { name: "Drafts" });
+  await expect(drafts).toContainText("Preview with names");
+  await drafts.getByRole("link").click();
+  await expect(author.getByText("Preview only", { exact: true })).toBeVisible();
   await markShownBookDrawn(author);
   await expect(author).toHaveURL(/\/books\/book_/);
   const pages = author.getByRole("region", { name: "All pages" }).getByTestId("book-page");

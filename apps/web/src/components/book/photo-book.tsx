@@ -1,5 +1,5 @@
 // A photo book's steps on the book page (D56, D57): consent, a photo per role, each person's character sheet drawn
-// when the parent asks (three drawings each: the first, then notes or new photos), "Make my book", then page changes and sending the book for review. Everything here reads
+// when the parent asks (three drawings each: the first, then notes or new photos), "Continue to checkout", then page changes and sending the book for review. Everything here reads
 // `view.flow`; while something is being checked or drawn, the page reloads its data every two seconds.
 import {
   type BookFormat,
@@ -29,6 +29,7 @@ import { type ChangeEvent, useCallback, useEffect, useState } from "react";
 
 import { BookPage, ScaledPage } from "~/components/book/BookPage";
 import { lookFields, LookSelect } from "~/components/book/look-fields";
+import { formatPrice, shippingNote, unavailable } from "~/components/book/offer";
 import { type ProofList, ProofPanel } from "~/components/book/ProofPanel";
 import { Button } from "~/components/ui/button";
 import { FileInput } from "~/components/ui/file-input";
@@ -97,10 +98,6 @@ function useStep() {
   return { error, pending, run };
 }
 
-const formatLabels: Record<BookFormat, string> = { paperback: "Paperback", hardcover: "Hardcover" };
-const money = (cents: number, currency: string) =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 100);
-
 /** `{ ok: true }` as a step answers it, for a step that has already read its own result. */
 const FLOW_OK = Schema.encodeSync(FlowStepResult)(Exit.succeed({ ok: true }));
 
@@ -117,6 +114,7 @@ export function PhotoBookSteps({ view, canEdit }: { view: BookView; canEdit: boo
   const { flow } = view;
   usePollWhileBusy(flowBusy(flow));
   if (flow.status === "draft") {
+    if (!flow.formats.length) return <Notice title="Preview only">{unavailable}</Notice>;
     if (!canEdit)
       return <Notice title="Being made">Someone in your family is putting the family into this book.</Notice>;
     if (!flow.consented) return <ConsentStep bookId={view.book.id} retention={flow.retention} />;
@@ -736,7 +734,7 @@ function PreviewStep({ view }: { view: BookView }) {
   const [format, setFormat] = useState<BookFormat>("paperback");
   const placeOrder = () =>
     order.run(async () => {
-      const result = await orderBookFn({ data: { bookId: view.book.id, ...(flow.formats.length ? { format } : {}) } });
+      const result = await orderBookFn({ data: { bookId: view.book.id, format } });
       const { checkoutUrl } = unwrapResult(OrderBookResult)(result as never);
       if (checkoutUrl) window.location.assign(checkoutUrl);
       return FLOW_OK;
@@ -765,31 +763,29 @@ function PreviewStep({ view }: { view: BookView }) {
       )}
       {ready && (
         <>
-          {flow.formats.length > 0 && (
-            <fieldset className="flex flex-col gap-2 text-sm">
-              <legend className="mb-1 font-medium">Your printed book</legend>
-              {flow.formats.map((option) => (
-                <label key={option.format} className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    name="book-format"
-                    value={option.format}
-                    checked={format === option.format}
-                    onChange={() => setFormat(option.format)}
-                  />
-                  {formatLabels[option.format]}: {money(option.priceCents, option.currency)}
-                </label>
-              ))}
-            </fieldset>
-          )}
+          <fieldset className="flex flex-col gap-2 text-sm">
+            <legend className="mb-1 font-medium">Your printed book</legend>
+            {flow.formats.map((option) => (
+              <label key={option.format} className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="book-format"
+                  value={option.format}
+                  checked={format === option.format}
+                  onChange={() => setFormat(option.format)}
+                />
+                {formatPrice(option)}
+              </label>
+            ))}
+          </fieldset>
+          <p className="text-sm">{shippingNote(flow.fasterShipping)}</p>
           <Button className="w-fit" disabled={order.pending} onClick={placeOrder}>
-            Make my book
+            Continue to checkout
           </Button>
           <p className="text-xs text-muted-foreground">
-            "Make my book" places your order, once you've paid for it on the next page. Standard US shipping is
-            included; faster costs extra: we draw every page from these characters and delete the photos
-            {flow.photoReview ? " once our team has reviewed the book" : ""}. You can then change up to{" "}
-            {MAX_PAGE_CHANGES} pages. <Policies />
+            You place your order when you pay. We then draw every page and delete your photos
+            {flow.photoReview ? " after our team reviews the book" : ""}. You can change up to {MAX_PAGE_CHANGES} pages
+            before you approve the proof. Our team reviews it before printing. <Policies />
           </p>
         </>
       )}

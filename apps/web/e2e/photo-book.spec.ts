@@ -75,21 +75,21 @@ const startBook = async (page: Page, child: string, grownup: string) => {
     await role.getByLabel("Name").fill(name);
     await role.getByLabel("Age").selectOption({ label: age });
   }
-  await page.getByRole("button", { name: /^(Make the book|Make another copy)$/ }).click();
+  await page.getByRole("button", { name: /^(Personalize for free|Make another copy)$/ }).click();
   await page.waitForURL(/\/books\/book_/);
   return new URL(page.url()).pathname.split("/").pop()!;
 };
 
-/** Draws each person once their photo passes ("Draw {name}"), then waits for the sheets and "Make my book". */
+/** Draws each person once their photo passes ("Draw {name}"), then waits for the sheets and "Continue to checkout". */
 const drawEveryone = async (page: Page, names: ReadonlyArray<string>) => {
   for (const name of names)
     await page.getByRole("button", { name: `Draw ${name} (3 drawings left)` }).click({ timeout: 30_000 });
   await expect(page.getByTestId("sheet-hero")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("sheet-grownup")).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole("button", { name: "Make my book" })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("button", { name: "Continue to checkout" })).toBeVisible({ timeout: 60_000 });
 };
 
-/** Consent, then a passing photo per role; draws everyone and waits for the sheets and "Make my book". */
+/** Consent, then a passing photo per role; draws everyone and waits for the sheets and "Continue to checkout". */
 const addPhotos = async (page: Page, child: string, grownup: string, shareWithReview: boolean) => {
   await page.getByLabel("I'm 18 or older.").check();
   await page.getByLabel(/^I have the right to use each photo/).check();
@@ -101,9 +101,15 @@ const addPhotos = async (page: Page, child: string, grownup: string, shareWithRe
   await drawEveryone(page, [child, grownup]);
 };
 
-/** "Make my book", then pays on the Stripe emulator's Checkout page (D64); coming back to the book settles the order. */
+/** "Continue to checkout", then pays on the Stripe emulator's Checkout page (D64); coming back to the book settles the order. */
 const makeAndWait = async (page: Page) => {
-  await page.getByRole("button", { name: "Make my book" }).click();
+  const width = page.viewportSize()!.width;
+  await expect(page.getByRole("radio", { name: "Paperback: $39.00" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /Hardcover/ })).toHaveCount(0);
+  await expect(page.getByText("Standard US shipping is included.")).toBeVisible();
+  await page.getByRole("button", { name: "Continue to checkout" }).click();
+  await expect(page.getByRole("button", { name: /^Pay \$39/ })).toBeVisible();
+  await evidence(page, `stripe-${width}`);
   await page.getByRole("button", { name: /^Pay \$39/ }).click();
   await page.waitForURL(/\/books\/book_[^?]*$/, { timeout: 30_000 });
   await expect(page.getByTestId("book-step").first()).toContainText("Read your book", { timeout: 90_000 });
@@ -219,6 +225,15 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     expect((await sql("select status from book where id = $1", [bookId]))[0]).toEqual({ status: "draft" });
 
     // The check refuses a photo with two people near the camera, and says why.
+    await page.getByLabel("I'm 18 or older.").check();
+    await page.getByLabel(/^I have the right to use each photo/).check();
+    await page.getByLabel(/^I understand how photos are used/).check();
+    await page.getByRole("button", { name: "Agree and add photos" }).click();
+    // A draft started under older terms needs fresh consent before the family can upload.
+    await expect(page.getByTestId("photo-hero")).toBeVisible();
+    await sql("update consent set policy_version = 'previous' where book_id = $1", [bookId]);
+    await page.reload();
+    await expect(page.getByTestId("photo-hero")).toHaveCount(0);
     await page.getByLabel("I'm 18 or older.").check();
     await page.getByLabel(/^I have the right to use each photo/).check();
     await page.getByLabel(/^I understand how photos are used/).check();
@@ -457,6 +472,14 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     // Until the order, the sheets show only in the preview step, not with the cast.
     await expect(page.getByTestId("role-hero").getByRole("button", { name: /character sheet/ })).toHaveCount(0);
 
+    const preview = page.getByRole("region", { name: "Your characters" });
+    for (const width of SCREEN_WIDTHS) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectContained(preview);
+      if (process.env.E2E_SCREENSHOTS)
+        await preview.screenshot({ path: `${process.env.E2E_SCREENSHOTS}/checkout-${width}.png` });
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
     // The order draws every page and deletes the photos (no photo review opted in).
     await makeAndWait(page);
     expect(await photosOf(bookId)).toBe(0);
@@ -721,9 +744,11 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     await expect(page.getByRole("img", { name: `${child} in six expressions` })).toBeVisible();
 
     // A second book, opted in to photo review: the order keeps the photos, the operator sees them, approval deletes them.
+    await page.setViewportSize({ width: 390, height: 844 });
     const second = await startBook(page, child, grownup);
     await addPhotos(page, child, grownup, true);
     await makeAndWait(page);
+    await page.setViewportSize({ width: 1280, height: 720 });
     expect(await photosOf(second)).toBe(2);
     // The proof and sending for review are covered above; here the book goes straight to review.
     await sql("update book set status = 'in_review' where id = $1", [second]);

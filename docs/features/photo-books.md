@@ -7,7 +7,7 @@ and the full body), each checked in seconds (`photo.check`), then a "Draw {name}
 (`likeness.sheet`), at the likeness level the story's author set (storybook or faithful), with no cover preview: the
 cover is drawn with the pages after the order; three drawings per person, where "Draw {name} again" (a fresh sheet
 from the same photos), "Draw again with another photo", a note that edits their sheet, or a new photo uses one, and
-"Make my book", which is the order (D57). The order deletes the photos, unless the parent
+"Continue to checkout", where payment places the order (D64). The order deletes the photos, unless the parent
 opted in to photo review, and draws every figure on every page from the approved sheets (`book.make`,
 `page.figure`). The parent then changes up to 3 pages, each with feedback chips and words and drawn twice (D62), keeping the
 original or either new version, approves a
@@ -17,9 +17,9 @@ which refunds a paid order. Built on the fakes; the Dream Adventure import and a
 
 ## Routes and roles
 
-- Story page: "Make the book" makes a draft book, or reopens the family's draft of the story (owner and editor; a
-  viewer sees the stock characters only). A note under "The pages with …" says the example names and pictures are
-  placeholders that the book replaces with each person's name and a drawing from their photo.
+- Story page: sample pages, roles, printable formats at Stripe's prices, shipping and both approvals come before the form.
+  "Personalize for free" starts a draft for owners and editors. Unprintable stories allow a names-only preview without photos or checkout.
+  Drafts with an older policy version ask for consent again before photos or checkout.
 - `/books/<id>`: the steps above the editor (`components/book/photo-book.tsx`): consent, a photo per role
   (`POST /api/books/<id>/photos`, resized to 1536 px in the browser; chosen with the button or dropped on that
   person's card, where a drop of several files or a non-photo uploads nothing and says why; on touch screens a
@@ -28,7 +28,7 @@ which refunds a paid order. Built on the fakes; the Dream Adventure import and a
   no face in view), each person's look read from the photo to confirm or correct (swatches, "From the photo" or "You set this"), "Draw {name}", their sheet and six expressions with "Draw {name} again", "Draw again with another photo" (opens the
   next empty extra slot's picker; the drawing starts once that photo passes) and a note for another drawing (drawings
   left shown),
-  "Make my book" once everyone is drawn, then the page-change form under each page (chips "Doesn't look like
+  "Continue to checkout" once everyone is drawn, then the page-change form under each page (chips "Doesn't look like
   {names}", which opens face, hair, age, build and skin, "Looks out of place in the book" and "Something's wrong in
   the picture", plus optional words; two new versions to choose from) and "Read your book": two steps in order above the
   editor (read every page, with the changed pages linked; check the proof and approve it, which sends the book for
@@ -85,7 +85,7 @@ with the message on the person's card, and that an unpaid order raises nothing w
 
 ## Gotchas
 
-- "Make my book" opens Stripe Checkout (D64) and the book is ordered once the payment settles (the webhook or the
+- "Continue to checkout" opens Stripe Checkout (D64) and the book is ordered once the payment settles (the webhook or the
   return to the book, whichever is first). Locally that's Vercel's emulator (`mise run dev` starts it; the `stripe`
   orb service), whose page has one "Pay $39" button. Checkout sends the parent back to `BETTER_AUTH_URL`, the orb
   portal in an orb. The e2e specs start their own emulator and pay there, and refuse to run while `.env` sets a

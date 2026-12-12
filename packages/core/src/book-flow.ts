@@ -7,7 +7,7 @@ import { Effect, Schema } from "effect";
 
 import { Auth, type SessionUser } from "./auth.ts";
 import { composePage, pageText, resolveText } from "./book-format/index.ts";
-import { bookFlow, bookProofContent, loadBook, refreshBookProof } from "./books.ts";
+import { bookFlow, bookProofContent, currentConsent, loadBook, refreshBookProof } from "./books.ts";
 import { AppConfig } from "./config.ts";
 import {
   type BookFormat,
@@ -174,14 +174,7 @@ export const uploadPhoto = Effect.fn("bookFlow.uploadPhoto")(function* (
   if (!PHOTO_TYPES.has(input.contentType))
     return yield* new InvalidInput({ message: "Upload a JPEG, PNG or WebP photo." });
   if (input.body.byteLength > MAX_PHOTO_BYTES) return yield* new InvalidInput({ message: "The photo is too large." });
-  const [consent] = yield* Database.query((db) =>
-    db
-      .select({ id: schema.consent.id })
-      .from(schema.consent)
-      .where(eq(schema.consent.bookId, book.id))
-      .orderBy(sql`${schema.consent.createdAt} desc`)
-      .limit(1),
-  );
+  const consent = yield* currentConsent(book.id);
   if (!consent) return yield* new InvalidInput({ message: "Agree to how photos are used before uploading." });
   const person = yield* likenessOf(book.id, input.slotId);
   if (person?.drawing) return yield* new InvalidInput({ message: `Wait for ${person.name}'s drawing to finish.` });
@@ -393,6 +386,8 @@ export const orderBook = Effect.fn("bookFlow.order")(function* (
   const issues = printIssues(book.manifest.trim, book.manifest.pages.length, format);
   if (issues.length > 0)
     return yield* new InvalidInput({ message: `We can't print this book yet: ${issues.join("; ")}.` });
+  if (!(yield* currentConsent(book.id)))
+    return yield* new InvalidInput({ message: "Reload the book and agree to the current terms before checkout." });
   return { checkoutUrl: yield* startCheckout(checkout, { userId, bookId, title: book.title, format }) };
 });
 

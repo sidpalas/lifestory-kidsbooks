@@ -310,8 +310,10 @@ export function StoryCast({
   books,
   canEdit,
   archived,
+  printable,
 }: {
   slug: string;
+  printable: boolean;
   /** The story version the page shows, which a new book would pin. */
   version: number;
   slots: ReadonlyArray<CharacterSlot>;
@@ -351,15 +353,17 @@ export function StoryCast({
   const [only] = books.length === 1 ? books : [];
 
   return (
-    <Card>
+    <Card id="cast">
       <CardHeader>
         <CardTitle>
           <h2>Who's in this book</h2>
         </CardTitle>
         <CardDescription>
-          {canEdit
-            ? "Say who plays each part. The pages below show the story's own characters; your book draws your family from their photos."
-            : "You're a viewer in this family, so an owner or editor makes the book."}
+          {!canEdit
+            ? "You're a viewer in this family, so an owner or editor makes the book."
+            : printable && !archived
+              ? "Choose someone for each part. Next, add photos to see your characters for free."
+              : "Preview the story with your family's names and the original illustrations."}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -426,7 +430,7 @@ export function StoryCast({
               onClick={create}
               disabled={!hydrated || !everyoneNamed || making}
             >
-              {books.length === 0 ? "Make the book" : "Make another copy"}
+              {!printable ? "Preview with names" : books.length === 0 ? "Personalize for free" : "Make another copy"}
             </Button>
             {!everyoneNamed && <p className="text-xs text-muted-foreground">Name someone for every part first.</p>}
           </div>

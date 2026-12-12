@@ -1,6 +1,6 @@
 # Privacy policy
 
-Version 2026-11-24. For adults 18 and older. This text hasn't been reviewed by a lawyer yet.
+Version 2026-12-12. For adults 18 and older. This text hasn't been reviewed by a lawyer yet.
 
 ## What we collect, and why
 
@@ -15,7 +15,7 @@ We don't keep a face template or any biometric identifier, and we don't use your
 ## How long we keep it
 
 - A photo that our check refuses is deleted at once.
-- Photos are deleted when you place your order with "Make my book", unless you let our team see them during review.
+- Photos are deleted after payment, unless you let our team see them during review.
   Then they're deleted when we approve or refuse the book, when you withdraw that permission, or 30 days after the
   order at the latest.
 - A book you start and never order is deleted with its photos after 24 hours.
@@ -32,6 +32,7 @@ We don't keep a face template or any biometric identifier, and we don't use your
   - **OpenAI** checks each photo and draws the character sheets and pages. Each photo is sent to OpenAI twice (the
     check and the sheet) and never for pages. {{openai-retention}}
   - **Resend** sends our emails.
+  - **Stripe** processes payments and collects your email, shipping address and phone number. We share delivery details with **Lulu** to print and ship your book.
   - **Railway** hosts the app, its database and its file storage, encrypted in transit and at rest.
 
 ## Contact

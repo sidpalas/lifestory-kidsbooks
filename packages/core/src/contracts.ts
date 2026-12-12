@@ -426,7 +426,7 @@ export const PhotoCheckResult = Schema.Struct({
 export type PhotoCheckResult = typeof PhotoCheckResult.Type;
 
 /** The policies' version (D58), recorded with each consent; change it whenever a policy's text changes. */
-export const POLICY_VERSION = "2026-11-30";
+export const POLICY_VERSION = "2026-12-12";
 
 /**
  * What OpenAI keeps of what we send (D56), as OPENAI_DATA_RETENTION states it for the OpenAI project: "standard"
@@ -576,6 +576,10 @@ const Layer = Schema.Struct({ key: Schema.String, rect: Rect });
 export const bookFormats = ["paperback", "hardcover"] as const;
 export const BookFormat = Schema.Literals(bookFormats);
 export type BookFormat = typeof BookFormat.Type;
+export const BookOffer = Schema.Struct({
+  formats: Schema.Array(Schema.Struct({ format: BookFormat, priceCents: Schema.Number, currency: Schema.String })),
+  fasterShipping: Schema.Boolean,
+});
 /** Standard shipping is in the price (Lulu's MAIL); faster is an upcharge (Lulu's GROUND_HD) (D64). */
 export const ShippingSpeed = Schema.Literals(["standard", "faster"]);
 export type ShippingSpeed = typeof ShippingSpeed.Type;
@@ -594,11 +598,7 @@ export const BookFlow = Schema.Struct({
   retention: DataRetention,
   photoReview: Schema.Boolean,
   consented: Schema.Boolean,
-  /**
-   * The formats a parent can pay for and their prices (D64), for "Make my book" to offer before Stripe Checkout; empty
-   * while payment is settled by hand (D57).
-   */
-  formats: Schema.Array(Schema.Struct({ format: BookFormat, priceCents: Schema.Number, currency: Schema.String })),
+  ...BookOffer.fields,
   likenessStatus: Schema.Literals(["waiting", "drawing", "ready", "failed"]),
   likenesses: Schema.Array(
     Schema.Struct({
