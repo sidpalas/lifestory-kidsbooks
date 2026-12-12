@@ -85,6 +85,11 @@ export default defineRailway(() => {
     env: {
       ...appEnv,
       BETTER_AUTH_SECRET: web.env.BETTER_AUTH_SECRET,
+      // Book-ready links must use the public origin, never the private print URL.
+      BETTER_AUTH_URL: web.env.BETTER_AUTH_URL,
+      EMAIL_PROVIDER: web.env.EMAIL_PROVIDER,
+      EMAIL_FROM: web.env.EMAIL_FROM,
+      RESEND_API_KEY: web.env.RESEND_API_KEY,
       OPENAI_API_KEY: web.env.OPENAI_API_KEY,
       PRINT_PROVIDER: web.env.PRINT_PROVIDER,
       LULU_ENV: web.env.LULU_ENV,

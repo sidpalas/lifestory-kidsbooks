@@ -81,10 +81,8 @@ const startBook = async (page: Page, child: string, grownup: string) => {
   return new URL(page.url()).pathname.split("/").pop()!;
 };
 
-/** Draws each person once their photo passes ("Draw {name}"), then waits for the sheets and "Continue to checkout". */
-const drawEveryone = async (page: Page, names: ReadonlyArray<string>) => {
-  for (const name of names)
-    await page.getByRole("button", { name: `Draw ${name} (3 drawings left)` }).click({ timeout: 30_000 });
+const drawEveryone = async (page: Page) => {
+  await page.getByRole("button", { name: "Preview my family" }).click({ timeout: 30_000 });
   await expect(page.getByTestId("sheet-hero")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("sheet-grownup")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole("button", { name: "Continue to checkout" })).toBeVisible({ timeout: 60_000 });
@@ -99,13 +97,13 @@ const addPhotos = async (page: Page, child: string, grownup: string, shareWithRe
   await page.getByRole("button", { name: "Agree and add photos" }).click();
   await page.getByLabel(`Photo of ${child}`).setInputFiles(photo("child.png"));
   await page.getByLabel(`Photo of ${grownup}`).setInputFiles(photo("grownup.png"));
-  await drawEveryone(page, [child, grownup]);
+  await drawEveryone(page);
 };
 
 /** "Continue to checkout", then pays on the Stripe emulator's Checkout page (D64); coming back to the book settles the order. */
 const makeAndWait = async (page: Page) => {
   const width = page.viewportSize()!.width;
-  await expect(page.getByRole("radio", { name: "Paperback: $39.00" })).toBeChecked();
+  await expect(page.getByText("Paperback: $39.00", { exact: true })).toBeVisible();
   await expect(page.getByRole("radio", { name: /Hardcover/ })).toHaveCount(0);
   await expect(page.getByText("Standard US shipping is included.")).toBeVisible();
   await page.getByRole("button", { name: "Continue to checkout" }).click();
@@ -201,7 +199,8 @@ test("book coupons reserve the last use once and settle discounted and free chec
     await expect(pay).toBeVisible();
     const session = page.url();
     await page.goto(`/books/${first}`);
-    await apply(cost);
+    await expect(summary).toContainText(`Coupon ${cost}`);
+    await expect(summary).toContainText("$18.75");
     await proceed.click();
     await expect(page).toHaveURL(session);
     await pay.click();
@@ -457,12 +456,20 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     const camera = page.getByLabel(`Take ${grownup}'s photo with the camera`);
     await expect(camera).toHaveAttribute("capture", "environment");
     await camera.setInputFiles(photo("grownup.png"));
-    // Nothing is drawn until the parent asks, one person at a time (D56).
+    // Nothing is drawn until the parent asks.
     await expect(page.getByTestId("photo-status-grownup")).toHaveText("This photo works.", { timeout: 30_000 });
     expect(await sql("select likeness_status from book where id = $1", [bookId])).toEqual([
       { likeness_status: "waiting" },
     ]);
-    await expect(page.getByRole("button", { name: `Draw ${grownup} (3 drawings left)` })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Preview my family" })).toBeEnabled();
+    await page
+      .getByTestId("photo-hero")
+      .getByText(/Improve likeness/)
+      .click();
+    await page
+      .getByTestId("photo-grownup")
+      .getByText(/Improve likeness/)
+      .click();
 
     // The look the photo showed (the fake reads short, wavy, brown hair), which the parent corrects before drawing;
     // the correction and the photo's reading both show, and the sheet is drawn from the correction (D56).
@@ -540,7 +547,7 @@ test("a parent puts the family into a book from photos, changes pages, and the o
       "environment",
     );
     await evidence(page, "photo-draw");
-    await drawEveryone(page, [child, grownup]);
+    await drawEveryone(page);
     const [first] = await sql<{ prompt: string }>(
       "select request->>'prompt' as prompt from generation where request->>'outputKey' like $1",
       [`%/books/${bookId}/likeness/hero/sheet-d1-%`],
@@ -602,18 +609,27 @@ test("a parent puts the family into a book from photos, changes pages, and the o
           { timeout: 60_000 },
         )
         .toEqual([{ draws, drawing: false, likeness_status: "ready" }]);
+    const changeDrawing = (role: string) =>
+      page
+        .getByTestId(`sheet-card-${role}`)
+        .getByText(/^Change drawing/)
+        .click();
+    await changeDrawing("hero");
     await page.getByLabel(`What to change about ${child}`).fill("drawing 2: curlier hair");
     await page.getByRole("button", { name: `Redraw ${child} with this note (2 drawings left)` }).click();
     await drawnTo("hero", 2);
     await page.reload();
+    await changeDrawing("hero");
     const chooser = page.waitForEvent("filechooser");
     await page.getByTestId("sheet-card-hero").getByRole("button", { name: "Draw again with another photo" }).click();
     await (await chooser).setFiles(photo("full-body.png"));
     await expect(page.getByTestId("pose-status-hero-angle")).toHaveText("This photo works.", { timeout: 30_000 });
     await drawnTo("hero", 3);
+    await changeDrawing("grownup");
     await page.getByRole("button", { name: `Draw ${grownup} again (2 drawings left)` }).click();
     await drawnTo("grownup", 2);
     await page.reload();
+    await changeDrawing("grownup");
     await expect(page.getByLabel(`What to change about ${child}`)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Draw again with another photo" })).toHaveCount(1);
     await expect(page.getByTestId("sheet-card-hero")).toContainText(`That was the last drawing of ${child}.`);
@@ -678,6 +694,16 @@ test("a parent puts the family into a book from photos, changes pages, and the o
         await preview.screenshot({ path: `${process.env.E2E_SCREENSHOTS}/checkout-${width}.png` });
     }
     await page.setViewportSize({ width: 1280, height: 720 });
+    // Leave Checkout unpaid and resume the same draft from Home.
+    await page.getByRole("button", { name: "Continue to checkout" }).click();
+    await expect(page.getByRole("button", { name: /^Pay \$39/ })).toBeVisible();
+    await page.goto("/");
+    await expect(page.getByText(/Return to checkout/)).toBeVisible();
+    await page
+      .getByRole("link", { name: /^Continue draft/ })
+      .first()
+      .click();
+    await expect(page.getByText(/Order not confirmed/)).toBeVisible();
     // The order draws every page and deletes the photos (no photo review opted in).
     await makeAndWait(page);
     expect(await photosOf(bookId)).toBe(0);
@@ -804,7 +830,8 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     const proof = proofs.getByTestId("proof");
     await expect(proof).toHaveAttribute("data-status", "ready", { timeout: 90_000 });
     await expect(proof).toHaveCount(1);
-    await expect(finish.getByTestId("finish-proof")).toHaveAttribute("data-state", "current");
+    await expect(page.getByTestId("proof-page")).toBeVisible({ timeout: 30000 });
+    await expect(page.getByTestId("proof-page")).toHaveAttribute("data-page", "3");
     await expect(proof.getByRole("button", { name: "Approve and send for review" })).toBeVisible();
     const proofIds = async () =>
       (await sql<{ id: string }>("select id from proof where book_id = $1", [bookId])).map((row) => row.id);
@@ -821,7 +848,15 @@ test("a parent puts the family into a book from photos, changes pages, and the o
       expect(proofArt!.art).toContain(`/pages/${pageId}/v${version}/`);
     // A text change replaces the proof: the old one is deleted, and the new one renders with the edit.
     await strip.getByRole("button", { name: "Page 2" }).click();
+    await page.getByRole("button", { name: "Edit words" }).click();
     await page.getByLabel("Text block 1", { exact: true }).fill(`${child} ran outside.`);
+    await expect(page.getByTestId("proof-page")).toHaveCount(0);
+    await expect(proof.getByRole("button", { name: "Approve and send for review" })).toHaveCount(0);
+    await strip.getByRole("button", { name: "Page 1" }).click();
+    await expect(strip).toContainText("Unsaved");
+    await expect(proof.getByRole("button", { name: "Approve and send for review" })).toHaveCount(0);
+    await strip.getByRole("button", { name: "Page 2" }).click();
+    await expect(page.getByLabel("Text block 1", { exact: true })).toHaveValue(`${child} ran outside.`);
     await page.getByRole("button", { name: "Save text block 1" }).click();
     await expect(proof).not.toHaveAttribute("data-proof-id", firstProof!);
     await expect(proof).toHaveAttribute("data-status", "ready", { timeout: 90_000 });
@@ -835,10 +870,22 @@ test("a parent puts the family into a book from photos, changes pages, and the o
       sendForReview(parentUser!.id, { bookId, proofId: firstProof! }).pipe(Effect.flip),
     );
     expect(refused).toMatchObject({ _tag: "InvalidInput", message: expect.stringContaining("changed after") });
-    for (const width of [320, 390]) {
+    await expect(page.getByTestId("proof-page")).toBeVisible({ timeout: 30000 });
+    await expect(page.getByTestId("proof-page")).toHaveAttribute("data-page", "2");
+    await page.getByRole("button", { name: "Back to reading" }).click();
+    for (const width of SCREEN_WIDTHS) {
       await page.setViewportSize({ width, height: 800 });
       await expectContained(finish);
+      await expectContained(page.getByRole("region", { name: "Editor" }));
+      if (process.env.E2E_SCREENSHOTS)
+        await page
+          .getByRole("region", { name: "Editor" })
+          .screenshot({ path: `${process.env.E2E_SCREENSHOTS}/reader-${width}.png` });
     }
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await expect.poll(() => page.getByTestId("proof-page").evaluate((el) => el.clientWidth)).toBeGreaterThan(500);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    await page.getByRole("button", { name: "Fit page" }).click();
     await page.setViewportSize({ width: 1280, height: 720 });
     await evidence(page, "photo-proof-ready");
     // The parent approves and sends the proof with the edit, keeping their wording.
@@ -879,7 +926,7 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     await operator.page.setViewportSize({ width: 1280, height: 720 });
     const approve = operator.page.getByRole("button", { name: "Approve for print" });
     const sendBack = operator.page.getByRole("button", { name: "Send back for changes" });
-    // The order was paid on the emulator, so refusing it refunds it.
+    // The order was paid on the emulator, so refusing it requests a refund.
     const refuse = operator.page.getByRole("button", { name: "Refuse and refund" });
     await expect(sendBack).toBeDisabled();
     await expect(refuse).toBeDisabled();
@@ -899,7 +946,7 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     await expect(page.getByTestId("sent-back-note")).toHaveText("Please choose another drawing for page 2.");
     await expect(page.getByTestId("sent-back-page-p02")).toHaveText("Page 2: Her face is hidden by the kite.");
     await evidence(page, "photo-sent-back");
-    await strip.getByRole("button", { name: "Page 2" }).click();
+    await page.getByTestId("sent-back-page-p02").getByRole("button").click();
     await expect(page.getByTestId("page-review-change")).toContainText("Her face is hidden by the kite.");
     await page.getByLabel("What to change on this page").fill("show her face");
     await page.getByRole("button", { name: "Redraw this page" }).click();
@@ -935,6 +982,8 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     ).toEqual([{ page_id: "p02", review_note: "Her face is hidden by the kite." }]);
     await page.reload();
     await expect(page.getByTestId("book-step")).toContainText("We can't print this book");
+    await expect(page.getByTestId("book-step")).toContainText("Your full refund still needs our team’s attention");
+    await expect(page.getByTestId("book-step")).not.toContainText("We issued a full refund");
     await expect(page.getByTestId("refusal-note")).toHaveText("Please choose another drawing for page 2.");
     await expect(page.getByTestId("refusal-page-p02")).toHaveText("Page 2: Her face is hidden by the kite.");
     await page.getByRole("button", { name: `${child}'s character sheet` }).click();
@@ -946,6 +995,11 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     const second = await startBook(page, child, grownup);
     await addPhotos(page, child, grownup, true);
     await makeAndWait(page);
+    // Let the worker finish the proof before simulating review. The operator never sees a book still rendering.
+    await expect(page.getByTestId("proof-page")).toBeVisible({ timeout: 90_000 });
+    await page.goto("/books");
+    await expect(page.getByRole("link", { name: "Read and approve" })).toHaveAttribute("href", `/books/${second}`);
+    await expect(page.getByRole("button", { name: /^Delete/ })).toHaveCount(0);
     await page.setViewportSize({ width: 1280, height: 720 });
     expect(await photosOf(second)).toBe(2);
     // The proof and sending for review are covered above; here the book goes straight to review.

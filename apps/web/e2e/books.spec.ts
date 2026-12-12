@@ -124,10 +124,10 @@ test("a parent says who plays each role, makes a book, edits a page's text, and 
   await thumbnails.getByRole("button", { name: "Page 2" }).click();
   await expect(thumbnails.getByRole("button", { name: "Page 2" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByText(/^Page 2 of 3/)).toBeVisible();
-  await expect(page.getByRole("textbox", { name: /^Text block/ })).toHaveCount(1);
+  await expect(page.locator('[aria-label="Page text"] p')).toHaveCount(2);
   expect(await position()).toEqual(stripAt);
   await thumbnails.getByRole("button", { name: "Page 1" }).click();
-  await expect(page.getByRole("textbox", { name: /^Text block/ })).toHaveCount(2);
+  await expect(page.locator('[aria-label="Page text"] p')).toHaveCount(3);
   expect(await position()).toEqual(stripAt);
   // Previous and Next sit above the page; they step through the book and stop at its ends.
   await expect(page.getByRole("button", { name: "← Previous" })).toBeDisabled();
@@ -140,6 +140,7 @@ test("a parent says who plays each role, makes a book, edits a page's text, and 
   // Edit page 1's paragraph: the page shows the draft as it will print, then the saved text after a reload. A verb
   // after a pronoun must suit every pronoun the role may get, so "{{hero.they}} runs" is refused with the token to use.
   const editor = page.getByTestId("editor-page");
+  await page.getByRole("button", { name: "Edit words" }).click();
   const block = page.getByRole("textbox", { name: "Text block 2" });
   await block.fill("{{hero.name}} carried {{hero.their}} kite, and {{hero.they}} runs up the hill.");
   await page.getByRole("button", { name: "Save text block 2" }).click();
@@ -307,7 +308,8 @@ test("a viewer reads the family's books but can't change them", async ({ page, b
   await expect(viewer.getByRole("region", { name: "All pages" }).getByTestId("book-page")).toHaveCount(3);
   await expect(viewer.getByText("you're a viewer")).toBeVisible();
   await expect(viewer.getByRole("button", { name: /Save text/ })).toHaveCount(0);
-  await expect(viewer.getByRole("textbox", { name: "Text block 1" })).toHaveAttribute("readonly", "");
+  await expect(viewer.getByRole("button", { name: "Edit words" })).toHaveCount(0);
+  await expect(viewer.locator('[aria-label="Page text"]')).toContainText(child);
   await expect(viewer.getByTestId("role-hero")).toContainText(child);
   await expect(viewer.getByTestId("role-hero").getByRole("button", { name: "Change" })).toHaveCount(0);
   // The viewer sees the sheets too; someone outside the family can't load them.
@@ -463,9 +465,10 @@ test("a family with a book of the story is sent to it instead of silently making
     expect(newest).not.toBe(bookPath);
     // Home picks up the newest book, and the story's card leaves the choice to the story page.
     await page.goto("/");
-    await expect(
-      page.getByRole("region", { name: "Pick up where you left off" }).getByRole("link").first(),
-    ).toHaveAttribute("href", newest);
+    await expect(page.getByRole("region", { name: "Ready for you" }).getByRole("link").first()).toHaveAttribute(
+      "href",
+      newest,
+    );
     await expect(storyCard.getByRole("link", { name: "Our 3 books" })).toHaveAttribute("href", "/stories/the-kite-day");
     await expect(storyCard.getByRole("link", { name: "Open our book" })).toHaveCount(0);
     await page.goto("/books");

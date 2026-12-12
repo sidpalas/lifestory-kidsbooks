@@ -2,6 +2,7 @@ import { Config, Context, Effect, Layer, Redacted } from "effect";
 
 export interface Email {
   readonly to: string;
+  readonly idempotencyKey?: string;
   readonly subject: string;
   readonly text: string;
   /** The one link the email is about, such as an invitation. */
@@ -33,7 +34,11 @@ const providers = {
       Effect.promise(async () => {
         const response = await fetch(`${endpoint}/emails`, {
           method: "POST",
-          headers: { authorization: `Bearer ${Redacted.value(apiKey)}`, "content-type": "application/json" },
+          headers: {
+            authorization: `Bearer ${Redacted.value(apiKey)}`,
+            "content-type": "application/json",
+            ...(email.idempotencyKey ? { "Idempotency-Key": email.idempotencyKey } : {}),
+          },
           body: JSON.stringify({
             from,
             to: [email.to],

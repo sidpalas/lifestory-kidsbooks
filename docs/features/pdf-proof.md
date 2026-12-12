@@ -11,7 +11,10 @@ fonts, TrimBox and BleedBox. Members download it; an owner or editor approves it
 
 ## Routes and roles
 
-- `/books/<id>` (a family's book): the "PDF proofs" list is step 2 of "Read your book", the card above the editor
+- `/books/<id>` (a family's book): during approval the editor overlays the selected page of the actual PDF using PDF.js once ready.
+  The reader shows the family's words until an editor chooses "Edit words". An unsaved edit on any page hides the PDF and blocks approval until saved or discarded.
+  The accessible HTML stays underneath and provides the live preview during edits.
+  If the browser cannot render the PDF, it directs the reader to the download. The "PDF proofs" list sits in the card above the editor
   (photo-books.md), and stays there as a record once the book is sent. While the parent reads the book it lists one
   proof, of the book as it is now (cast, text and chosen drawings): "Making the PDF…", then Download and "Approve and
   send for review". The server refuses a proof that a later change replaced. Story previews have no proof panel: make
@@ -34,6 +37,7 @@ Opens an existing book of the story, or makes one with a placeholder cast, waits
 the book is drawn, downloads the PDF, and checks:
 
 - **print-ready**: `checkPrintReady` against Lulu's requirements, one PDF page per book page.
+- **inline PDF**: for a book awaiting approval, the reader paints the selected PDF page before the comparison.
 - **pixels**: each editor page (full Chromium at 192 dpi with thumbnail scaling undone) against the PDF page
   (`pdftoppm`), both downscaled to 96 dpi; fails above 10% of pixels off by more than 5%. Measured before photo
   books: 1.1–1.5% on placeholder SVG art, 3.1–4.8% on painted art (resampled edges).

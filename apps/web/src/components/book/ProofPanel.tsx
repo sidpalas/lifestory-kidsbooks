@@ -22,7 +22,6 @@ export function ProofPanel({
   hydrated,
   embedded = false,
   onProofs,
-  reloadKey,
   approveBlocked = null,
 }: {
   /** Lists the proofs. Must be stable for the same subject (the panel reloads when it changes). */
@@ -36,8 +35,6 @@ export function ProofPanel({
   embedded?: boolean;
   /** Told the list each time it loads, so the steps around the panel can follow it. */
   onProofs?: (list: ProofList) => void;
-  /** Reloads the list when it changes: the book changed, so a new proof is on its way. */
-  reloadKey?: string;
   /** Why the proof can't be approved and sent yet (a page still redrawing), shown instead of the button. */
   approveBlocked?: string | null;
 }) {
@@ -68,9 +65,7 @@ export function ProofPanel({
       cancelled = true;
       clearInterval(timer);
     };
-    // reloadKey isn't read: a new one only asks for the list again.
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies
-  }, [load, waiting, reloadKey]);
+  }, [load, waiting]);
 
   const approveProof = async (proofId: string) => {
     setApproving(proofId);
@@ -146,8 +141,8 @@ export function ProofPanel({
                   {proof.castNames.join(" & ")} · {new Date(proof.createdAt).toLocaleString()}
                 </span>
                 {proof.approvedAt && (
-                  <span className="font-medium text-emerald-700" data-testid="proof-approval">
-                    ✓ Approved for print by {proof.approvedBy ?? "a former member"} on{" "}
+                  <span className="font-medium" data-testid="proof-approval">
+                    Version approved by {proof.approvedBy ?? "a former member"} on{" "}
                     {new Date(proof.approvedAt).toLocaleString()}
                   </span>
                 )}

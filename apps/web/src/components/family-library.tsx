@@ -13,6 +13,33 @@ import { layerSrc } from "~/components/book/BookPage";
 import { Button } from "~/components/ui/button";
 import { deleteBookFn, EditBookResult } from "~/server/books";
 
+export function bookAction(book: BookSummary, canEdit: boolean) {
+  switch (book.status) {
+    case "changes":
+      if (!canEdit) return "Read book";
+      return book.returned ? "Review requested changes" : "Read and approve";
+    case "in_review":
+      return "With our review team";
+    case "refused":
+      return "See why we can’t print";
+    case "approved":
+      switch (book.printStage) {
+        case "shipped":
+          return "Shipped · View shipment";
+        case "delivered":
+          return "Delivered · Read book";
+        case "problem":
+          return "Printing issue · View details";
+        case "printing":
+          return "Printing";
+        default:
+          return "Getting ready to print";
+      }
+    default:
+      return "Drawing your book";
+  }
+}
+
 /** Asks, then deletes a book with its text edits and proofs. Resolves true once it's gone. */
 export const confirmDeleteBook = async (book: { id: string; title: string; cast: string }) => {
   const sure = window.confirm(
@@ -133,8 +160,18 @@ export function FamilyBooks({ books, canEdit }: { books: ReadonlyArray<BookSumma
               {book.title}
             </Link>
             <p className="text-xs text-muted-foreground">With {book.cast}</p>
+            <p className="text-xs text-muted-foreground">
+              Started {new Date(book.createdAt).toLocaleDateString("en-US", { timeZone: "UTC", dateStyle: "medium" })}
+            </p>
+            <Link
+              to="/books/$bookId"
+              params={{ bookId: book.id }}
+              className="mt-1 inline-block text-sm font-medium text-primary underline-offset-4 hover:underline"
+            >
+              {bookAction(book, canEdit)}
+            </Link>
           </div>
-          {canEdit && (
+          {canEdit && !book.hasOrder && !book.printStage && (
             <Button
               variant="ghost"
               size="sm"

@@ -23,7 +23,7 @@ export const Route = createFileRoute("/_family/books/")({
           drafts.length
             ? "Continue a draft before it expires."
             : canEdit
-              ? "Open a book to edit its words and print a proof."
+              ? "Review your pages or follow an order through printing and delivery."
               : "The family's personalized books."
         }
       >

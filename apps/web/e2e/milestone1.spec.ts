@@ -121,6 +121,15 @@ test("milestone 1: invite, family, viewer, a book and its cast, a text edit, an 
   await markShownBookDrawn(owner);
   await expect(owner).toHaveURL(/\/books\/book_/);
   const bookPath = new URL(owner.url()).pathname;
+  // A book-ready link opened on another device survives sign-in.
+  const reader = await personPage(browser);
+  await reader.goto(bookPath);
+  await reader.getByLabel("Email").fill(ownerEmail);
+  await reader.getByLabel("Password").fill(PASSWORD);
+  await reader.getByRole("button", { name: "Sign in" }).click();
+  await expect(reader).toHaveURL(bookPath);
+  await expect(reader.getByTestId("book-title")).toBeVisible();
+  await reader.context().close();
   const allPages = owner.getByRole("region", { name: "All pages" }).getByTestId("book-page");
   await expect(allPages).toHaveCount(3);
   await expect(allPages.nth(2)).toContainText(`“Same time tomorrow?” asked Dad. ${child} nodded, all smiles.`);
@@ -129,6 +138,7 @@ test("milestone 1: invite, family, viewer, a book and its cast, a text edit, an 
   // 5. Edit page 1's paragraph in the editor, which shows the page as it will print (8.5 in trim + bleed = 840 px).
   const editor = owner.getByTestId("editor-page");
   expect(await editor.getByTestId("book-page").evaluate((el) => (el as HTMLElement).offsetWidth)).toBe(840);
+  await owner.getByRole("button", { name: "Edit words" }).click();
   await owner
     .getByRole("textbox", { name: "Text block 2" })
     .fill("{{hero.name}} and {{grownup.title}} carried the kite up the hill.");
@@ -162,7 +172,8 @@ test("milestone 1: invite, family, viewer, a book and its cast, a text edit, an 
   await proof.getByRole("button", { name: "Approve and send for review" }).click();
   await expect(owner.getByTestId("book-step")).toContainText("With our team");
   await expect(proof).toHaveAttribute("data-approved", "true");
-  await expect(proof.getByTestId("proof-approval")).toContainText("Approved for print by Robin on");
+  await expect(proof.getByTestId("proof-approval")).toContainText("Version approved by Robin on");
+  await expect(owner.getByRole("button", { name: /Save text|^Change$/ })).toHaveCount(0);
   await expect(owner.getByRole("button", { name: /^Approve/ })).toHaveCount(0);
   await evidence(owner, "m1-approved");
 
@@ -173,7 +184,7 @@ test("milestone 1: invite, family, viewer, a book and its cast, a text edit, an 
   await expect(gran.getByText("you're a viewer")).toBeVisible();
   await expect(gran.getByRole("button", { name: /Save text/ })).toHaveCount(0);
   const granProof = gran.getByRole("region", { name: "PDF proofs" }).getByTestId("proof").first();
-  await expect(granProof.getByTestId("proof-approval")).toContainText("Approved for print by Robin");
+  await expect(granProof.getByTestId("proof-approval")).toContainText("Version approved by Robin");
   await expect(gran.getByRole("button", { name: /^Approve/ })).toHaveCount(0);
   const href = await granProof.getByRole("link", { name: /Download PDF/ }).getAttribute("href");
   expect((await gran.request.get(href!)).status()).toBe(200);

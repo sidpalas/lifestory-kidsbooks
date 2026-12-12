@@ -8,9 +8,14 @@ import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { SignInResult, signInWithPassword } from "~/server/accounts";
 
-export const Route = createFileRoute("/sign-in")({ component: SignIn });
+export const Route = createFileRoute("/sign-in")({
+  validateSearch: (search): { book?: string } =>
+    typeof search.book === "string" && /^book_[\w-]+$/.test(search.book) ? { book: search.book } : {},
+  component: SignIn,
+});
 
 function SignIn() {
+  const { book } = Route.useSearch();
   const router = useRouter();
   const hydrated = useHydrated();
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +32,8 @@ function SignIn() {
           data: { email: String(form.get("email")), password: String(form.get("password")) },
         }),
       );
-      await router.navigate({ to: "/" });
+      if (book) await router.navigate({ to: "/books/$bookId", params: { bookId: book } });
+      else await router.navigate({ to: "/" });
     } catch (caught) {
       setError(caught instanceof InvalidCredentials ? "That email and password don't match." : String(caught));
     } finally {

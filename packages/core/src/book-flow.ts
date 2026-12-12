@@ -296,19 +296,20 @@ export const setLook = Effect.fn("bookFlow.setLook")(function* (
 });
 
 /**
- * Draws one person's sheet (D56, Sid 2026-11-25): "Draw {name}" once their photo has passed and they have no sheet
+ * Draws one person's sheet (D56): "Preview my family" once their photo has passed and they have no sheet
  * (the first, or after a new photo), a note on their current sheet, which edits it, or "Draw {name} again" with no
  * note, a fresh sheet from the same photos (D62). Each uses one of the person's MAX_SHEET_DRAWS drawings; nobody
  * else's sheet changes.
  */
 export const drawSheet = Effect.fn("bookFlow.drawSheet")(function* (
   userId: string,
-  input: { readonly bookId: string; readonly slotId: string; readonly note?: string },
+  input: { readonly bookId: string; readonly slotId: string; readonly note?: string; readonly firstOnly?: boolean },
 ) {
   const book = yield* editableBook(userId, input.bookId);
   yield* requireStatus(book, ["draft"], "This book is already ordered.");
   const person = yield* likenessOf(book.id, input.slotId);
   if (!person) return yield* new NotFound({ entity: "role", id: input.slotId });
+  if (input.firstOnly && (person.sheetKey || person.drawing)) return { draw: person.draws };
   if (person.checkStatus !== "passed" || !person.photoKey)
     return yield* new InvalidInput({ message: `Add a photo of ${person.name} that passes the check first.` });
   if (person.drawing) return yield* new InvalidInput({ message: `${person.name} is being drawn already.` });

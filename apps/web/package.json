@@ -18,6 +18,7 @@
     "effect": "4.1.4",
     "lucide-react": "1.73.0",
     "marked": "18.2.1",
+    "pdfjs-dist": "6.5.438",
     "radix-ui": "1.8.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

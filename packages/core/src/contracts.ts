@@ -199,6 +199,10 @@ export const CoverThumbnail = Schema.Struct({
 });
 export type CoverThumbnail = typeof CoverThumbnail.Type;
 
+/** The stages families see, mapped from print_order.status by familyPrintStage (D63). */
+export const FamilyPrintStage = Schema.Literals(["preparing", "printing", "shipped", "delivered", "problem"]);
+export type FamilyPrintStage = typeof FamilyPrintStage.Type;
+
 /** A family's book, as listed. */
 export const BookSummary = Schema.Struct({
   id: Schema.String,
@@ -209,6 +213,10 @@ export const BookSummary = Schema.Struct({
   version: Schema.Number,
   cast: Schema.String,
   status: Schema.String,
+  createdAt: Schema.String,
+  hasOrder: Schema.Boolean,
+  returned: Schema.Boolean,
+  printStage: Schema.NullOr(FamilyPrintStage),
   /**
    * The book's cover: the cover page as drawn for the book, else the story version's stock figures (D56).
    */
@@ -592,16 +600,17 @@ export type Coupon = typeof Coupon.Type;
 export const ShippingSpeed = Schema.Literals(["standard", "faster"]);
 export type ShippingSpeed = typeof ShippingSpeed.Type;
 
-/**
- * Where a printed book is, as the family sees it (D63): getting ready (every state before the printer starts), printing,
- * shipped, delivered, or a problem we're handling. `familyPrintStage` in printing.ts maps `print_order.status` to it.
- */
-export const FamilyPrintStage = Schema.Literals(["preparing", "printing", "shipped", "delivered", "problem"]);
-export type FamilyPrintStage = typeof FamilyPrintStage.Type;
-
 /** A photo book's progress (D56, D57): what each step of the book page shows. */
 export const BookFlow = Schema.Struct({
   status: BookStatus,
+  pendingCheckout: Schema.NullOr(
+    Schema.Struct({
+      format: BookFormat,
+      faster: Schema.Boolean,
+      coupon: Schema.NullOr(Schema.Struct({ code: Schema.String, priceCents: Schema.Int })),
+    }),
+  ),
+  refund: Schema.NullOr(Schema.Literals(["pending", "issued"])),
   /** What OpenAI keeps of the photos, for the consent statement. */
   retention: DataRetention,
   photoReview: Schema.Boolean,

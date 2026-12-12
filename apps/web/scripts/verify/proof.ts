@@ -186,9 +186,17 @@ export const proof = async (stack: Stack, report: Report, options: { story: stri
         : `${ready.pages} pages, fonts ${ready.fonts.join(", ")}, art at ${[...new Set(ready.images.map((i) => i.ppi))].join("/")} ppi`,
     );
 
+    if (await page.getByRole("region", { name: "Read your book" }).count()) {
+      const canvas = page.getByTestId("proof-page");
+      await canvas.waitFor({ timeout: 30_000 });
+      report.check("inline PDF", await canvas.isVisible(), "the reader painted the selected page of the print file");
+    }
     // The editor's pages at full size: undo thumbnail scaling so each page is 8.75 in = 840 CSS px.
     await page.evaluate(() => {
-      for (const sheet of document.querySelectorAll<HTMLElement>("[data-testid=book-page]")) {
+      // Expand the strip too: otherwise its horizontal scrollport clips the right edge of each full-size page.
+      const strip = document.querySelector<HTMLElement>('section[aria-label="All pages"]')!;
+      strip.style.width = "max-content";
+      for (const sheet of strip.querySelectorAll<HTMLElement>("[data-testid=book-page]")) {
         // ScaledPage: a box sized by an svg, and the page scaled inside it, positioned over the svg.
         const inner = sheet.parentElement!;
         inner.style.transform = "none";

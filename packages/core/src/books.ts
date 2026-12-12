@@ -262,6 +262,8 @@ export const listBooks = Effect.fn("books.list")(function* (userId: string, fami
         status: schema.book.status,
         name: schema.bookCast.name,
         createdAt: schema.book.createdAt,
+        reviewed: schema.book.reviewedAt,
+        printStatus: schema.printOrder.status,
         checkout: schema.bookOrder.updatedAt,
         check: schema.bookLikeness.checkStatus,
         drawing: schema.bookLikeness.drawing,
@@ -271,10 +273,8 @@ export const listBooks = Effect.fn("books.list")(function* (userId: string, fami
       .innerJoin(schema.storyVersion, eq(schema.storyVersion.id, schema.book.storyVersionId))
       .innerJoin(schema.story, eq(schema.story.id, schema.storyVersion.storyId))
       .leftJoin(schema.bookCast, eq(schema.bookCast.bookId, schema.book.id))
-      .leftJoin(
-        schema.bookOrder,
-        and(eq(schema.bookOrder.bookId, schema.book.id), eq(schema.bookOrder.status, "awaiting_payment")),
-      )
+      .leftJoin(schema.printOrder, eq(schema.printOrder.bookId, schema.book.id))
+      .leftJoin(schema.bookOrder, eq(schema.bookOrder.bookId, schema.book.id))
       .leftJoin(
         schema.bookLikeness,
         and(eq(schema.bookLikeness.bookId, schema.book.id), eq(schema.bookLikeness.slotId, schema.bookCast.slotId)),
@@ -293,7 +293,22 @@ export const listBooks = Effect.fn("books.list")(function* (userId: string, fami
       .filter(Boolean)
       .join(", ");
     if (status !== "draft") {
-      books.push({ id, title, storySlug, storyId, storyVersionId, storyTitle, version, status, cast });
+      const { reviewed, printStatus } = roles[0]!;
+      books.push({
+        id,
+        title,
+        storySlug,
+        storyId,
+        storyVersionId,
+        storyTitle,
+        version,
+        status,
+        cast,
+        createdAt: createdAt.toISOString(),
+        hasOrder: checkout !== null,
+        returned: status === "changes" && reviewed !== null,
+        printStage: printStatus ? familyPrintStage[printStatus] : null,
+      });
       continue;
     }
     // Don't offer a draft due for cleanup between sweeps, or shorten a pending Checkout's grace period.
@@ -304,9 +319,9 @@ export const listBooks = Effect.fn("books.list")(function* (userId: string, fami
     );
     const ready = roles.find((role) => !role.drawn && !role.drawing && role.check === "passed");
     let nextStep = "Review your characters";
-    if (checkout) nextStep = "Review your order details";
+    if (checkout) nextStep = "Return to checkout · order not confirmed";
     else if (missing) nextStep = `Add a photo of ${missing.name}`;
-    else if (ready) nextStep = `Draw ${ready.name}`;
+    else if (ready) nextStep = "Preview my family";
     else if (roles.some((role) => role.drawing || role.check === "checking")) nextStep = "Check progress";
     draftRows.push({ id, title, storySlug, storyVersionId, cast, nextStep, expiresAt: new Date(expiry).toISOString() });
   }
@@ -499,7 +514,7 @@ export const getBook = Effect.fn("books.get")(function* (userId: string, bookId:
   }
   const cast: Record<string, CastMember> = Object.fromEntries(roles.map((role) => [role.slotId, role.member]));
 
-  const flow = yield* bookFlow(book);
+  const flow = yield* bookFlow(book, canEdit ? userId : undefined);
   const story = { storyId: book.storyId, version: book.version };
   const pages = manifest.pages.map((page) => ({
     pageId: page.pageId,
@@ -645,8 +660,11 @@ export const currentConsent = Effect.fn("books.currentConsent")(function* (bookI
  * A book's photo-book state (D56, D57): likenesses and each drawn page's versions composed for BookPage.
  * Shared with the operator's review, which sees the same, photos included only on an opted-in book.
  */
-export const bookFlow = Effect.fn("books.flow")(function* (book: Effect.Success<ReturnType<typeof loadBook>>) {
-  const [likenessRows, poseRows, pages, consent, printRows] = yield* Effect.all([
+export const bookFlow = Effect.fn("books.flow")(function* (
+  book: Effect.Success<ReturnType<typeof loadBook>>,
+  editorId?: string,
+) {
+  const [likenessRows, poseRows, pages, consent, [order]] = yield* Effect.all([
     Database.query((db) => db.select().from(schema.bookLikeness).where(eq(schema.bookLikeness.bookId, book.id))),
     Database.query((db) => db.select().from(schema.bookPosePhoto).where(eq(schema.bookPosePhoto.bookId, book.id))),
     bookPages(book),
@@ -656,12 +674,19 @@ export const bookFlow = Effect.fn("books.flow")(function* (book: Effect.Success<
       db
         .select({
           status: schema.printOrder.status,
+          format: schema.bookOrder.format,
+          payment: schema.bookOrder.status,
+          placedBy: schema.bookOrder.placedBy,
+          couponCode: schema.bookOrder.couponCode,
+          total: schema.bookOrder.priceCents,
+          shippingCents: schema.bookOrder.shippingCents,
+          refundedAt: schema.bookOrder.refundedAt,
           trackingUrls: schema.printOrder.trackingUrls,
           shippingSpeed: schema.bookOrder.shippingSpeed,
         })
-        .from(schema.printOrder)
-        .innerJoin(schema.bookOrder, eq(schema.bookOrder.id, schema.printOrder.bookOrderId))
-        .where(eq(schema.printOrder.bookId, book.id)),
+        .from(schema.bookOrder)
+        .leftJoin(schema.printOrder, eq(schema.bookOrder.id, schema.printOrder.bookOrderId))
+        .where(eq(schema.bookOrder.bookId, book.id)),
     ),
   ]);
   const likenesses: Array<BookFlow["likenesses"][number]> = [];
@@ -696,8 +721,26 @@ export const bookFlow = Effect.fn("books.flow")(function* (book: Effect.Success<
     });
   }
   const { dataRetention } = yield* AppConfig;
+  const format = bookFormats.find((candidate) => candidate === order?.format);
   const flow: BookFlow = {
     status: book.status,
+    // Only the ordering editor gets their code back. Checkout rechecks availability and total on every submission.
+    pendingCheckout:
+      order?.payment === "awaiting_payment" && format
+        ? {
+            format,
+            faster: order.shippingSpeed === "faster",
+            coupon:
+              order.placedBy === editorId && order.couponCode
+                ? { code: order.couponCode, priceCents: order.total - (order.shippingCents ?? 0) }
+                : null,
+          }
+        : null,
+    refund: order?.refundedAt
+      ? "issued"
+      : book.status === "refused" && order?.payment === "paid" && order.total > 0
+        ? "pending"
+        : null,
     retention: dataRetention,
     photoReview: book.photoReview,
     consented: consent !== null,
@@ -706,7 +749,9 @@ export const bookFlow = Effect.fn("books.flow")(function* (book: Effect.Success<
     likenesses,
     pages,
     reviewNote: book.reviewNote,
-    print: printRows[0] ? familyPrint(printRows[0]) : null,
+    print: order?.status
+      ? familyPrint({ ...order, status: order.status, trackingUrls: order.trackingUrls ?? [] })
+      : null,
   };
   return flow;
 });

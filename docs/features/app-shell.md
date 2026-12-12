@@ -6,7 +6,9 @@ The navigation around every family page (D48): a sidebar with Home, Stories, Our
 the family's books: members and invitations); bottom tabs on phones. Who plays each role is entered per book (D56).
 Home and Our books show owners and editors their active drafts first. Continue draft opens the same book with its saved cast, without creating a copy or extending its expiry. Viewers see only orders.
 Home shows a "Next step" card until the family has a draft or a book, then
-the newest book ("Pick up where you left off") and the stories. A story card shows the story's cover beside its
+prioritizes requested corrections and books ready for family approval for editors, falling back to the newest order.
+Home and Our books show the next action or print progress. A signed-out visit to a book returns to that book after sign-in.
+A story card shows the story's cover beside its
 title: the cover, always page 1 (the front of a printed book, the first page of a digital one), of its newest published version, with the illustrator's stock
 figures, as the story page draws it; nothing is generated for it. Each book in Our books shows its own cover the same
 way: the cover page as drawn for the book (the version the parent chose), else its story version's stock figures; again nothing is generated for it, and its images are the family's

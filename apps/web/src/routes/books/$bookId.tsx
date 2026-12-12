@@ -15,10 +15,12 @@ import {
 } from "@lifestory/core/contracts";
 import { createFileRoute, Link, notFound, redirect, useRouter } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 
 import { BookPage, pageSizeIn, ScaledPage, StoryFonts } from "~/components/book/BookPage";
-import { EDITOR_ID, FINISH_ID, PageChange, PhotoBookSteps } from "~/components/book/photo-book";
+import { EDITOR_ID, FINISH_ID, PageChange, PhotoBookSteps, proofStamp } from "~/components/book/photo-book";
+import { ProofPage } from "~/components/book/ProofPage";
+import type { ProofList } from "~/components/book/ProofPanel";
 import { confirmDeleteBook } from "~/components/family-library";
 import { draftOf, PersonChooser, personOf, takenBy } from "~/components/make-book";
 import { Button } from "~/components/ui/button";
@@ -35,19 +37,37 @@ export const Route = createFileRoute("/books/$bookId")({
     try {
       return unwrapResult(BookResult)(await getBookFn({ data: { bookId: params.bookId } }));
     } catch (error) {
-      if (error instanceof NotAuthenticated) throw redirect({ to: "/sign-in" });
+      if (error instanceof NotAuthenticated) throw redirect({ to: "/sign-in", search: { book: params.bookId } });
       if (error instanceof NotFound) throw notFound();
       throw error;
     }
   },
   pendingComponent: () => <p className="p-8 text-sm">Composing pages…</p>,
-  component: BookEditor,
+  component: () => <BookEditor key={Route.useParams().bookId} />,
 });
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 function BookEditor() {
   const { view, canEdit, people } = Route.useLoaderData();
+  const editable = canEdit && (view.flow.status === "changes" || view.flow.status === "draft");
+  const stamp = proofStamp(view);
+  const [proof, setProof] = useState<{ stamp: string; key: string | null }>();
+  const onProofs = useCallback(
+    (list: ProofList) => {
+      setProof({ stamp, key: list.proofs.find((item) => item.current && item.status === "ready")?.objectKey ?? null });
+    },
+    [stamp],
+  );
+  const [drafts, setDrafts] = useState(new Map<string, string>());
+  const setDraft = (key: string, value: string | null) =>
+    setDrafts((old) => {
+      const next = new Map(old);
+      if (value === null) next.delete(key);
+      else next.set(key, value);
+      return next;
+    });
+  const [zoom, setZoom] = useState(false);
   const { page: selected, checkout } = Route.useSearch();
   const router = useRouter();
   const navigate = Route.useNavigate();
@@ -88,8 +108,10 @@ function BookEditor() {
     try {
       unwrapResult(EditBookResult)((await call()) as never);
       await router.invalidate();
+      return true;
     } catch (cause) {
       setError(message(cause));
+      return false;
     }
   };
 
@@ -97,7 +119,7 @@ function BookEditor() {
     view.pages[index]!.layers.map((layer) => ({ url: `/api/files/${layer.key}`, rect: layer.rect }));
 
   return (
-    <main className="mx-auto flex max-w-6xl flex-col gap-6 p-8">
+    <main className="mx-auto flex max-w-6xl flex-col gap-5 p-4 sm:p-8">
       <StoryFonts fonts={manifest.fonts} assetUrl={assetUrl} />
       <header className="flex flex-col gap-1">
         <Link to="/" className="text-sm text-muted-foreground hover:underline">
@@ -110,9 +132,9 @@ function BookEditor() {
           Our edition of {story.title} by {story.authorName} · version {version}
           {!canEdit && " · you're a viewer, so you can read it but not change it"}
         </p>
-        {canEdit && (
+        {editable && view.flow.status === "draft" && !view.flow.pendingCheckout && (
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
             className="w-fit"
             onClick={async () => {
@@ -147,16 +169,16 @@ function BookEditor() {
               slot={slot}
               sheetUrl={likeness?.sheetKey ? `/api/files/${likeness.sheetKey}` : null}
               expressionsUrl={likeness?.expressionsKey ? `/api/files/${likeness.expressionsKey}` : null}
-              canEdit={canEdit}
+              canEdit={editable}
               people={people}
               taken={takenBy(
                 manifest.characterSlots,
                 Object.fromEntries(view.roles.map((other) => [other.slotId, other.person])),
                 slot.slotId,
               )}
-              onSave={(person) =>
-                run(() => setBookCastFn({ data: { bookId: view.book.id, slotId: slot.slotId, person } }))
-              }
+              onSave={async (person) => {
+                await run(() => setBookCastFn({ data: { bookId: view.book.id, slotId: slot.slotId, person } }));
+              }}
             />
           ) : null;
         })}
@@ -167,7 +189,11 @@ function BookEditor() {
         </p>
       )}
 
-      <PhotoBookSteps view={view} canEdit={canEdit} />
+      {checkout && view.flow.status === "draft" ? (
+        <p role="status">Confirming your order…</p>
+      ) : (
+        <PhotoBookSteps view={view} canEdit={canEdit} onProofs={onProofs} unsaved={drafts.size > 0} />
+      )}
 
       {/* Beside the text on desktop, the page's column is as wide as the page at the editor's scale, not as its widest
           line of words, and gives way (the page shrinks) before the text column narrows past 18rem. */}
@@ -177,13 +203,22 @@ function BookEditor() {
         className="grid scroll-mt-4 gap-6 lg:grid-cols-[minmax(0,var(--page-width))_minmax(18rem,1fr)]"
         style={{ "--page-width": `${pageSizeIn(manifest.trim).widthIn * EDITOR_SCALE}in` } as CSSProperties}
       >
-        <div className="flex flex-col gap-2">
+        <div className="group/reader flex min-w-0 flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span>
-              Page {pageIndex + 1} of {manifest.pages.length}, as it will print ({manifest.trim.widthIn} ×{" "}
-              {manifest.trim.heightIn} in plus bleed)
+              Page {pageIndex + 1} of {manifest.pages.length}
+              {view.flow.status === "draft" ? " · Sample illustrations" : ""}
+              {view.flow.status === "changes" && canEdit && (
+                <>
+                  <span className="group-has-[canvas:not([hidden])]/reader:hidden"> · Preview</span>
+                  <span className="hidden group-has-[canvas:not([hidden])]/reader:inline"> · Print PDF</span>
+                </>
+              )}
             </span>
             <span className="flex shrink-0 gap-1">
+              <Button variant="outline" size="sm" aria-pressed={zoom} onClick={() => setZoom(!zoom)}>
+                {zoom ? "Fit page" : "Zoom in"}
+              </Button>
               <Button variant="outline" size="sm" disabled={pageIndex === 0} onClick={() => show(pageIndex - 1)}>
                 ← Previous
               </Button>
@@ -197,16 +232,22 @@ function BookEditor() {
               </Button>
             </span>
           </div>
-          <div className="w-fit rounded-sm shadow-md ring-1 ring-black/10" data-testid="editor-page">
-            <ScaledPage trim={manifest.trim} scale={EDITOR_SCALE}>
-              <TextDraftPage
-                key={page.pageId}
-                view={view}
-                pageIndex={pageIndex}
-                illustration={illustration(pageIndex)}
-                onOverflow={setOverflowing}
-              />
-            </ScaledPage>
+          <div className="max-w-full overflow-auto rounded-sm shadow-md ring-1 ring-black/10">
+            <div className={zoom ? "relative w-[200%]" : "relative w-fit"} data-testid="editor-page">
+              <ScaledPage trim={manifest.trim} scale={zoom ? EDITOR_SCALE * 2 : EDITOR_SCALE}>
+                <TextDraftPage
+                  key={page.pageId}
+                  current={editable ? drafts : new Map()}
+                  view={view}
+                  pageIndex={pageIndex}
+                  illustration={illustration(pageIndex)}
+                  onOverflow={setOverflowing}
+                />
+              </ScaledPage>
+              {view.flow.status === "changes" && proof?.stamp === stamp && proof.key && !drafts.size && (
+                <ProofPage key={proof.key} url={`/api/files/${proof.key}`} number={pageIndex + 1} />
+              )}
+            </div>
           </div>
           <PageChange key={`change-${page.pageId}`} view={view} pageId={page.pageId} canEdit={canEdit} />
           {/* The last page leads back to the proof, the next step, instead of leaving the parent to find it. */}
@@ -248,6 +289,8 @@ function BookEditor() {
                       className={`text-xs tabular-nums ${i === pageIndex ? "font-semibold text-foreground" : "text-muted-foreground group-hover:text-foreground"}`}
                     >
                       {i + 1}
+                      {view.pages[i]!.text.some((_, block) => drafts.has(`${candidate.pageId}/${block}`)) &&
+                        " · Unsaved"}
                     </span>
                   </button>
                 </li>
@@ -259,7 +302,9 @@ function BookEditor() {
           key={`${page.pageId}`}
           view={view}
           pageIndex={pageIndex}
-          canEdit={canEdit}
+          canEdit={editable}
+          drafts={drafts}
+          setDraft={setDraft}
           overflowing={overflowing}
           onSave={(blockIndex, content) =>
             run(() => saveTextEditFn({ data: { bookId: view.book.id, pageId: page.pageId, blockIndex, content } }))
@@ -273,37 +318,20 @@ function BookEditor() {
 /** The page in the editor, at its widest, as a share of its printed size. */
 const EDITOR_SCALE = 0.72;
 
-// Drafts typed into the text editor show on the page before they're saved, through this small shared store.
-const drafts = new Map<string, string>();
-const listeners = new Set<() => void>();
-const setDraft = (key: string, value: string | null) => {
-  if (value === null) drafts.delete(key);
-  else drafts.set(key, value);
-  for (const listener of listeners) listener();
-};
-const useDrafts = () => {
-  const [, force] = useState(0);
-  useState(() => {
-    const listener = () => force((n) => n + 1);
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  });
-  return drafts;
-};
-
 function TextDraftPage({
+  current,
   view,
   pageIndex,
   illustration,
   onOverflow,
 }: {
+  current: ReadonlyMap<string, string>;
   view: BookView;
   pageIndex: number;
   illustration: ReadonlyArray<{ url: string; rect: readonly [number, number, number, number] }>;
   /** Told which paragraphs (in pageText order) sit in a frame their text runs past. */
   onOverflow: (blocks: ReadonlyArray<number>) => void;
 }) {
-  const current = useDrafts();
   const page = view.manifest.pages[pageIndex]!;
   const text = view.pages[pageIndex]!.text.map((block, i) => {
     const draft = current.get(`${page.pageId}/${i}`);
@@ -330,6 +358,8 @@ function TextDraftPage({
 }
 
 function TextEditor({
+  drafts,
+  setDraft,
   view,
   pageIndex,
   canEdit,
@@ -340,19 +370,45 @@ function TextEditor({
   pageIndex: number;
   canEdit: boolean;
   overflowing: ReadonlyArray<number>;
-  onSave: (blockIndex: number, content: string | null) => Promise<void>;
+  drafts: ReadonlyMap<string, string>;
+  setDraft: (key: string, value: string | null) => void;
+  onSave: (blockIndex: number, content: string | null) => Promise<boolean>;
 }) {
   const page = view.manifest.pages[pageIndex]!;
   const blocks = view.pages[pageIndex]!.text;
-  const [values, setValues] = useState(() => blocks.map((block) => block.edited ?? block.original));
   const tokens = view.manifest.characterSlots.map((slot) => `{{${slot.slotId}.name}}`).join(", ");
+  const [editing, setEditing] = useState(() => blocks.some((_, index) => drafts.has(`${page.pageId}/${index}`)));
+  if (!blocks.length) return null;
+  if (!canEdit || !editing)
+    return (
+      <div className="flex min-w-0 flex-col gap-3" aria-label="Page text">
+        <p className="text-sm font-medium">Text on this page</p>
+        {blocks.map((block, index) => (
+          <p key={index} className="wrap-anywhere whitespace-pre-line">
+            {block.text}
+          </p>
+        ))}
+        {overflowing.length > 0 && (
+          <p role="alert" className="text-sm text-destructive">
+            The words don’t fit on this page.
+          </p>
+        )}
+        {canEdit && (
+          <Button variant="outline" size="sm" className="w-fit" onClick={() => setEditing(true)}>
+            Edit words
+          </Button>
+        )}
+      </div>
+    );
 
   return (
     <div className="flex flex-col gap-4" aria-label="Page text">
       <p className="text-sm font-medium">Text on this page</p>
       {blocks.map((block, i) => {
         const key = `${page.pageId}/${i}`;
-        const dirty = values[i] !== (block.edited ?? block.original);
+        const saved = block.edited ?? block.original;
+        const value = drafts.get(key) ?? saved;
+        const dirty = drafts.has(key);
         return (
           <div key={key} className="flex flex-col gap-2">
             <label className="flex flex-col gap-1 text-xs">
@@ -363,12 +419,9 @@ function TextEditor({
               <textarea
                 aria-label={`Text block ${i + 1}`}
                 className="field-sizing-content min-h-24 rounded-md border bg-transparent p-2 text-sm"
-                value={values[i]}
-                readOnly={!canEdit}
+                value={value}
                 onChange={(event) => {
-                  const next = values.with(i, event.target.value);
-                  setValues(next);
-                  setDraft(key, event.target.value);
+                  setDraft(key, event.target.value === saved ? null : event.target.value);
                 }}
               />
             </label>
@@ -377,43 +430,49 @@ function TextEditor({
                 This text runs past the space the story gives it on the page. Shorten it, or use the story's text.
               </p>
             )}
-            {canEdit && (
-              <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                aria-label={`Save text block ${i + 1}`}
+                disabled={!dirty}
+                onClick={async () => {
+                  if (await onSave(i, value)) setDraft(key, null);
+                }}
+              >
+                Save text
+              </Button>
+              {dirty && (
+                <Button size="sm" variant="outline" onClick={() => setDraft(key, null)}>
+                  Discard edit
+                </Button>
+              )}
+              {block.edited !== null && (
                 <Button
                   size="sm"
-                  aria-label={`Save text block ${i + 1}`}
-                  disabled={!dirty}
+                  variant="outline"
+                  aria-label={`Use the story's text for block ${i + 1}`}
                   onClick={async () => {
-                    await onSave(i, values[i]!);
-                    setDraft(key, null);
+                    if (await onSave(i, null)) setDraft(key, null);
                   }}
                 >
-                  Save text
+                  Use the story's text
                 </Button>
-                {block.edited !== null && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    aria-label={`Use the story's text for block ${i + 1}`}
-                    onClick={async () => {
-                      await onSave(i, null);
-                      setValues(values.with(i, block.original));
-                      setDraft(key, null);
-                    }}
-                  >
-                    Use the story's text
-                  </Button>
-                )}
-              </div>
-            )}
+              )}
+            </div>
           </div>
         );
       })}
-      <p className="text-xs text-muted-foreground">
+      <details className="text-xs text-muted-foreground">
+        <summary className="cursor-pointer">How to keep names and pronouns in sync</summary>
         Names, titles, and pronouns fill in from the cast: {tokens},{" "}
         {`{{${view.manifest.characterSlots.at(-1)!.slotId}.title}}`} (what the kids call them), {`{{hero.they}}`},{" "}
         {`{{hero.their}}`}…; a verb after a pronoun: {`{{hero:knows|know}}`} (she knows, they know).
-      </p>
+      </details>
+      {!blocks.some((_, index) => drafts.has(`${page.pageId}/${index}`)) && (
+        <Button variant="outline" size="sm" className="w-fit" onClick={() => setEditing(false)}>
+          Back to reading
+        </Button>
+      )}
     </div>
   );
 }

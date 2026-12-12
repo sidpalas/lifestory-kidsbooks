@@ -83,15 +83,21 @@ function useStep() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const run = async (call: () => Promise<unknown>) => {
+  const run = async (...calls: Array<() => Promise<unknown>>) => {
     setError(null);
     setPending(true);
     try {
-      unwrapResult(FlowStepResult)((await call()) as never);
+      const results = await Promise.allSettled(calls.map((call) => call()));
+      for (const result of results) {
+        if (result.status === "rejected") throw result.reason;
+        unwrapResult(FlowStepResult)(result.value as never);
+      }
       await router.invalidate();
       return true;
     } catch (cause) {
       setError(message(cause));
+      // A partial preview keeps successful drawings. Retry only the people still missing.
+      if (calls.length > 1) await router.invalidate();
       return false;
     } finally {
       setPending(false);
@@ -109,7 +115,8 @@ function Alert({ text }: { text: string | null }) {
 }
 
 /** The book's current step, above the editor. */
-export function PhotoBookSteps({ view, canEdit }: { view: BookView; canEdit: boolean }) {
+type BookStepsProps = { view: BookView; canEdit: boolean; onProofs: (list: ProofList) => void; unsaved: boolean };
+export function PhotoBookSteps({ view, canEdit, onProofs, unsaved }: BookStepsProps) {
   const { flow } = view;
   usePollWhileBusy(flowBusy(flow));
   if (flow.status === "draft") {
@@ -129,11 +136,13 @@ export function PhotoBookSteps({ view, canEdit }: { view: BookView; canEdit: boo
     return (
       <Notice title="Drawing your book" status={flow.status}>
         Ordered. We're drawing every page from your characters: {drawn} of {flow.pages.length || "…"} pages so far. This
-        takes about a minute.
+        takes about a minute. You can leave this page. We’ll email the person who ordered when the book is ready to
+        read.
       </Notice>
     );
   }
-  if (flow.status === "changes") return <FinishBook view={view} canEdit={canEdit} />;
+  if (flow.status === "changes")
+    return <FinishBook view={view} canEdit={canEdit} onProofs={onProofs} unsaved={unsaved} />;
   const proofs = <BookProofs view={view} canEdit={canEdit} />;
   if (flow.status === "in_review")
     return (
@@ -170,6 +179,10 @@ export function PhotoBookSteps({ view, canEdit }: { view: BookView; canEdit: boo
               : [];
           })}
         </ul>
+      )}
+      {flow.refund === "issued" && <p>We issued a full refund. Allow 5 to 10 days for it to reach your card.</p>}
+      {flow.refund === "pending" && (
+        <p>Your full refund still needs our team’s attention. You don’t need to place another order.</p>
       )}
       <p>Reply to our email with any questions.</p>
       {proofs}
@@ -261,17 +274,17 @@ function BookProofs({
   const router = useRouter();
   const bookId = view.book.id;
   // Reloads the list when the book changes (a page chosen, text saved): the server is making a new proof.
-  const stamp = JSON.stringify([view.cast, view.pages, view.flow.pages.map((page) => page.chosenVersion)]);
+  const stamp = proofStamp(view);
   const load = useCallback(
     async () => unwrapResult(BookProofsResult)(await listBookProofsFn({ data: { bookId } })),
     [bookId],
   );
   return (
     <ProofPanel
+      key={stamp}
       embedded
       hydrated
       load={load}
-      reloadKey={stamp}
       retry={async () => {
         unwrapResult(RequestBookProofResult)(await requestBookProofFn({ data: { bookId } }));
       }}
@@ -284,6 +297,9 @@ function BookProofs({
     />
   );
 }
+
+export const proofStamp = (view: BookView) =>
+  JSON.stringify([view.book.id, view.cast, view.pages, view.flow.pages.map((page) => page.chosenVersion)]);
 
 /** Scrolls to the book's pages, showing page `pageId` if given. */
 export const EDITOR_ID = "book-pages";
@@ -632,6 +648,7 @@ function PhotoCard({ view, slotId }: { view: BookView; slotId: string }) {
   const likeness = view.flow.likenesses.find((candidate) => candidate.slotId === slotId)!;
   const name = role?.person.name ?? slot.label;
   const { error, uploading, dragging, pick, dropTarget } = usePhotoUpload(view, slotId, name);
+  const [improving, setImproving] = useState(false);
 
   const check = likeness.check;
   return (
@@ -687,7 +704,8 @@ function PhotoCard({ view, slotId }: { view: BookView; slotId: string }) {
         </p>
       ))}
       {likeness.checkStatus === "passed" && (
-        <>
+        <details className="space-y-2" open={improving} onToggle={(event) => setImproving(event.currentTarget.open)}>
+          <summary className="cursor-pointer font-medium text-primary">Improve likeness · optional</summary>
           <p className="text-xs text-muted-foreground">
             Two more photos make a much better likeness of {name}: smiling, and the whole body. They're optional, so you
             can go on with one.
@@ -698,7 +716,7 @@ function PhotoCard({ view, slotId }: { view: BookView; slotId: string }) {
             ))}
           </ul>
           <LookConfirm view={view} slotId={slotId} name={name} />
-        </>
+        </details>
       )}
       <Alert text={error} />
     </div>
@@ -728,6 +746,11 @@ function PhotoReviewNote({ view, canEdit }: { view: BookView; canEdit: boolean }
 
 function PreviewStep({ view }: { view: BookView }) {
   const { flow, manifest } = view;
+  const preview = useStep();
+  const missing = flow.likenesses.filter((person) => !person.sheetKey);
+  const canPreview =
+    !flowBusy(flow) &&
+    missing.every((person) => person.checkStatus === "passed" && person.photoKey && person.draws < MAX_SHEET_DRAWS);
   if (!flow.likenesses.some((likeness) => likeness.checkStatus === "passed" || likeness.sheetKey)) return null;
   const ready = flow.likenessStatus === "ready";
   return (
@@ -736,9 +759,27 @@ function PreviewStep({ view }: { view: BookView }) {
         Your characters
       </h2>
       <p className="text-sm text-muted-foreground">
-        Draw each person once their photo is right. You get {MAX_SHEET_DRAWS} drawings of each person: the first, then
-        drawing them again, adding a photo or a note on their sheet uses one.
+        You get {MAX_SHEET_DRAWS} drawings per person. The first preview uses one each. After that, redraw only the
+        people you want to change.
       </p>
+      {missing.length > 0 && (
+        <Button
+          className="w-fit"
+          disabled={preview.pending || !canPreview}
+          onClick={() =>
+            preview.run(
+              ...missing.map(
+                ({ slotId }) =>
+                  () =>
+                    drawSheetFn({ data: { bookId: view.book.id, slotId, firstOnly: true } }),
+              ),
+            )
+          }
+        >
+          {preview.pending || missing.some((person) => person.drawing) ? "Drawing your family…" : "Preview my family"}
+        </Button>
+      )}
+      <Alert text={preview.error} />
       <div className="grid gap-3 md:grid-cols-2">
         {manifest.characterSlots.map((slot) => (
           <SheetCard key={slot.slotId} view={view} slotId={slot.slotId} />
@@ -758,10 +799,13 @@ function PreviewStep({ view }: { view: BookView }) {
 function Checkout({ view }: { view: BookView }) {
   const { flow } = view;
   const bookId = view.book.id;
-  const [format, setFormat] = useState<BookFormat>(flow.formats[0]!.format);
-  const [code, setCode] = useState("");
-  const [coupon, setCoupon] = useState<{ code: string; priceCents: number } | null>(null);
-  const [faster, setFaster] = useState(false);
+  const previous = flow.pendingCheckout;
+  const [format, setFormat] = useState<BookFormat>(
+    (flow.formats.find((option) => option.format === previous?.format) ?? flow.formats[0]!).format,
+  );
+  const [code, setCode] = useState(previous?.coupon?.code ?? "");
+  const [coupon, setCoupon] = useState(previous?.format === format ? previous.coupon : null);
+  const [faster, setFaster] = useState(previous?.faster ?? false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
@@ -803,25 +847,30 @@ function Checkout({ view }: { view: BookView }) {
       data-testid="order-summary"
       className="flex max-w-lg min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 text-sm"
     >
-      <fieldset className="flex flex-col gap-2 text-sm">
-        <legend className="mb-1 font-medium">Your printed book</legend>
-        {flow.formats.map((option) => (
-          <label key={option.format} className="flex items-center gap-2">
-            <input
-              type="radio"
-              name="book-format"
-              value={option.format}
-              checked={format === option.format}
-              onChange={() => {
-                setFormat(option.format);
-                setCoupon(null);
-                setError(null);
-              }}
-            />
-            {formatPrice(option)}
-          </label>
-        ))}
-      </fieldset>
+      {previous && <p role="status">Order not confirmed. Return to checkout to finish.</p>}
+      {flow.formats.length === 1 ? (
+        <p className="font-semibold">{formatPrice(flow.formats[0]!)}</p>
+      ) : (
+        <fieldset className="flex flex-col gap-2 text-sm">
+          <legend className="mb-1 font-medium">Your printed book</legend>
+          {flow.formats.map((option) => (
+            <label key={option.format} className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="book-format"
+                value={option.format}
+                checked={format === option.format}
+                onChange={() => {
+                  setFormat(option.format);
+                  setCoupon(null);
+                  setError(null);
+                }}
+              />
+              {formatPrice(option)}
+            </label>
+          ))}
+        </fieldset>
+      )}
       {coupon ? (
         <div className="flex items-center justify-between gap-2">
           <span className="wrap-anywhere">Coupon {coupon.code}</span>
@@ -894,7 +943,7 @@ function Checkout({ view }: { view: BookView }) {
   );
 }
 
-/** One person's sheet: "Draw {name}" when there's none, else the sheet and a note for another drawing. */
+/** One person's preview and individual redraw controls. */
 function SheetCard({ view, slotId }: { view: BookView; slotId: string }) {
   const slot = view.manifest.characterSlots.find((candidate) => candidate.slotId === slotId)!;
   const name = view.roles.find((candidate) => candidate.slotId === slotId)?.person.name ?? slot.label;
@@ -933,15 +982,10 @@ function SheetCard({ view, slotId }: { view: BookView; slotId: string }) {
       ) : left <= 0 ? (
         <p className="text-muted-foreground">That was the last drawing of {name}.</p>
       ) : !likeness.sheetKey ? (
-        <Button
-          className="w-fit"
-          disabled={pending}
-          onClick={() => run(() => drawSheetFn({ data: { bookId: view.book.id, slotId } }))}
-        >
-          Draw {name} ({drawingsLeft})
-        </Button>
+        <p className="text-muted-foreground">Ready to draw · {drawingsLeft}</p>
       ) : (
-        <>
+        <details className="space-y-2">
+          <summary className="cursor-pointer font-medium text-primary">Change drawing · {drawingsLeft}</summary>
           <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
@@ -958,6 +1002,7 @@ function SheetCard({ view, slotId }: { view: BookView; slotId: string }) {
                 disabled={pending}
                 onClick={() => {
                   const input = document.getElementById(poseInputId(slotId, emptyPose.id));
+                  input?.closest("details")?.setAttribute("open", "");
                   input?.scrollIntoView({ behavior: "smooth", block: "center" });
                   input?.click();
                 }}
@@ -990,89 +1035,19 @@ function SheetCard({ view, slotId }: { view: BookView; slotId: string }) {
           >
             Redraw {name} with this note ({drawingsLeft})
           </Button>
-        </>
+        </details>
       )}
       <Alert text={error} />
     </figure>
   );
 }
 
-type StepState = "done" | "current" | "waiting" | "todo";
-
-function Step({
-  n,
-  title,
-  state,
-  testId,
-  children,
-}: {
-  n: number;
-  title: string;
-  state: StepState;
-  testId: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <li
-      className={cn(
-        "flex min-w-0 gap-3 rounded-md border p-3",
-        state === "current" && "border-foreground/40 bg-background shadow-sm",
-        state === "waiting" && "border-dashed border-amber-500/70 bg-background",
-      )}
-      data-testid={testId}
-      data-state={state}
-      aria-current={state === "current" ? "step" : undefined}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
-          state === "done"
-            ? "bg-emerald-600 text-white"
-            : state === "current"
-              ? "bg-foreground text-background"
-              : state === "waiting"
-                ? "animate-pulse bg-amber-100 text-amber-900"
-                : "border",
-        )}
-      >
-        {state === "done" ? "✓" : state === "waiting" ? "…" : n}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <h3 className="font-medium">
-          {title}
-          <span className="sr-only">
-            {state === "done"
-              ? " (done)"
-              : state === "current"
-                ? " (next)"
-                : state === "waiting"
-                  ? " (in progress)"
-                  : ""}
-          </span>
-        </h3>
-        {children}
-      </div>
-    </li>
-  );
-}
-
-/**
- * The drawn book's last steps for the parent (D57), in the order they're done: read the pages (changing up to three
- * drawings and any text), then check the proof, which the worker keeps up to date by itself (Sid, 2026-12-11), and
- * approve it, which sends the book to our review in the same action (Sid, 2026-11-25). Each step says what's left and what's still being drawn or made; the pages themselves are
- * the editor below.
- */
-function FinishBook({ view, canEdit }: { view: BookView; canEdit: boolean }) {
+function FinishBook({ view, canEdit, onProofs, unsaved }: BookStepsProps) {
   const { flow, manifest } = view;
   const navigate = useNavigate();
-  const [list, setList] = useState<ProofList | null>(null);
   const used = flow.pages.filter(countsAsPageChange).length;
   const redrawing = flow.pages.filter((page) => !page.ready);
   const changed = flow.pages.filter((page) => page.latestVersion > 1);
-  const proofs = list?.proofs ?? [];
-  const making = proofs.some((proof) => proof.current && proof.status === "rendering");
-  const ready = proofs.some((proof) => proof.current && proof.status === "ready");
   const pageNumber = (pageId: string) => manifest.pages.findIndex((page) => page.pageId === pageId) + 1;
   const redrawingPages = redrawing.map((page) => pageNumber(page.pageId)).join(", ");
   const showPage = (pageId?: string) => {
@@ -1084,11 +1059,6 @@ function FinishBook({ view, canEdit }: { view: BookView; canEdit: boolean }) {
       resetScroll: false,
     }).then(() => document.getElementById(EDITOR_ID)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
-  const onProofs = useCallback((next: ProofList) => setList(next), []);
-
-  // One step is current at a time: reading until the proof of the book as it is is ready, then the proof.
-  const pagesState: StepState = redrawing.length > 0 ? "waiting" : ready || making ? "done" : "current";
-  const proofState: StepState = making ? "waiting" : ready && redrawing.length === 0 ? "current" : "todo";
 
   return (
     <section
@@ -1102,9 +1072,13 @@ function FinishBook({ view, canEdit }: { view: BookView; canEdit: boolean }) {
         Read your book
       </h2>
       <p className="text-muted-foreground">
-        Every page is drawn. Read the pages, then approve your proof: that sends the book to our team, who check it
-        before it's printed.
-        {!canEdit && " Someone in your family who edits books does these."}
+        {!canEdit
+          ? "A family editor can make changes and approve this book."
+          : flow.pages.some((page) => page.reviewChange === "open")
+            ? "You can redraw each marked page once more, even if you’ve used all your changes."
+            : used === MAX_PAGE_CHANGES
+              ? "You’ve used all your redraws. You can still choose between drawings and edit the words."
+              : `Check the words and pictures below. You can request drawings for ${MAX_PAGE_CHANGES - used} more ${MAX_PAGE_CHANGES - used === 1 ? "page" : "pages"}.`}
       </p>
       {(flow.reviewNote || flow.pages.some((page) => page.reviewNote)) && (
         <div
@@ -1118,20 +1092,19 @@ function FinishBook({ view, canEdit }: { view: BookView; canEdit: boolean }) {
             return note
               ? [
                   <p key={page.pageId} data-testid={`sent-back-page-${page.pageId}`}>
-                    <span className="font-medium">Page {index + 1}:</span> {note}
+                    <button type="button" onClick={() => showPage(page.pageId)} className="font-medium underline">
+                      Page {index + 1}:
+                    </button>{" "}
+                    {note}
                   </p>,
                 ]
               : [];
           })}
-          <p className="text-muted-foreground">Make the change below, then approve your proof again.</p>
+          {canEdit && <p className="text-muted-foreground">Make the change below, then approve your proof again.</p>}
         </div>
       )}
-      <ol className="grid gap-2 lg:grid-cols-2" aria-label="Steps to finish your book">
-        <Step n={1} title="Read every page" state={pagesState} testId="finish-pages">
-          <p>
-            Read the pages below and fix any text. You can change the drawing on up to {MAX_PAGE_CHANGES} pages (
-            {MAX_PAGE_CHANGES - used} left).
-          </p>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-2" data-testid="finish-pages">
           {redrawing.length > 0 && (
             <p data-testid="finish-redrawing">
               Redrawing page {redrawingPages}: about 20 seconds. You can keep reading meanwhile.
@@ -1153,21 +1126,28 @@ function FinishBook({ view, canEdit }: { view: BookView; canEdit: boolean }) {
           <Button size="sm" variant="outline" className="w-fit" onClick={() => showPage()}>
             Read the pages
           </Button>
-        </Step>
-        <Step n={2} title="Approve your proof and send it to us" state={proofState} testId="finish-proof">
-          <p>
-            The proof is the PDF we print. It updates by itself a few seconds after each change, so it always shows your
-            book as it is. Download it and check every page. Approving it sends the book to our team, who email you if
-            something needs changing; after that the pages can't change.
-          </p>
+        </div>
+        <div className="min-w-0 rounded-md border bg-background p-3" data-testid="finish-proof">
+          {canEdit && (
+            <p>
+              We update the print file after each saved change. Approve only when every page looks right. Our team
+              checks it before printing.
+            </p>
+          )}
           <BookProofs
             view={view}
             canEdit={canEdit}
             onProofs={onProofs}
-            approveBlocked={redrawing.length > 0 ? `Wait for page ${redrawingPages} to finish redrawing.` : null}
+            approveBlocked={
+              unsaved
+                ? "Save or discard your text changes before approving."
+                : redrawing.length > 0
+                  ? `Wait for page ${redrawingPages} to finish redrawing.`
+                  : null
+            }
           />
-        </Step>
-      </ol>
+        </div>
+      </div>
       <PhotoReviewNote view={view} canEdit={canEdit} />
     </section>
   );

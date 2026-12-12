@@ -75,7 +75,12 @@ export const setLookFn = createServerFn({ method: "POST" })
 export const drawSheetFn = createServerFn({ method: "POST" })
   .validator(
     Schema.toStandardSchemaV1(
-      Schema.Struct({ bookId: Schema.String, slotId: Schema.String, note: Schema.optionalKey(Note) }),
+      Schema.Struct({
+        bookId: Schema.String,
+        slotId: Schema.String,
+        note: Schema.optionalKey(Note),
+        firstOnly: Schema.optionalKey(Schema.Boolean),
+      }),
     ),
   )
   .handler(({ data }) => respond((user) => drawSheet(user.id, data)));

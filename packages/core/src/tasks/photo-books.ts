@@ -7,6 +7,7 @@ import type { TaskContext } from "absurd-sdk";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { Config, Effect, Schema } from "effect";
 
+import { Auth } from "../auth.ts";
 import { type Age, type Page, pageFigures, type PhotoFigure, storyAssetKey } from "../book-format/index.ts";
 import { loadBook, refreshBookProof } from "../books.ts";
 import {
@@ -20,6 +21,7 @@ import {
 } from "../contracts.ts";
 import { Database } from "../database.ts";
 import { GenerationFailed } from "../errors.ts";
+import { roleCan } from "../families.ts";
 import {
   figureAcceptable,
   FigureUnusable,
@@ -31,6 +33,7 @@ import {
 } from "../figure.ts";
 import { generateImage } from "../generations.ts";
 import { defineTask, Jobs, step } from "../jobs.ts";
+import { Mailer } from "../mailer.ts";
 import { judgePhoto, moderationRefusals, PhotoCheck } from "../photo-check.ts";
 import { photoPrompts } from "../photo-prompts.ts";
 import { ObjectStorage } from "../storage.ts";
@@ -638,7 +641,7 @@ export const drawPage = defineTask({
         outputBase: `${bookPrefix(book.familyId, bookId)}pages/${pageId}/v${version}`,
         ...(note ? { note } : {}),
       });
-      yield* step(
+      const finished = yield* step(
         ctx,
         "record",
         Database.query((db) =>
@@ -672,11 +675,12 @@ export const drawPage = defineTask({
               where book_id = ${bookId} and page_id = ${pageId} and latest_version <= (
                 select count(distinct version) from book_page_art where book_id = ${bookId} and page_id = ${pageId})`);
             // The order's last page moves the book on; a page change or redo leaves the status alone.
-            await tx.execute(sql`update book set status = 'changes'
+            const result = await tx.execute(sql`update book set status = 'changes'
               where id = ${bookId} and status = 'making'
               and not exists (select 1 from book_page where book_id = ${bookId} and not ready)`);
+            return result.rowCount === 1;
           }),
-        ).pipe(Effect.as(null)),
+        ),
       );
       // The book's last page to settle makes its proof (Sid, 2026-12-11); a page change leaves the chosen drawing, so
       // the proof changes only once the parent picks a new one.
@@ -689,8 +693,38 @@ export const drawPage = defineTask({
           `screen-copies:${bookId}:${pageId}:v${version}`,
         ).pipe(Effect.orDie, Effect.as(null)),
       );
+      if (finished) yield* step(ctx, "notify", notifyReader(bookId));
       return { pageId, version, figures: drawn.length };
     }),
+});
+
+/** Only the initial transition to reading notifies the ordering editor, never a subsequent redraw. */
+const notifyReader = Effect.fn("books.notifyReader")(function* (bookId: string) {
+  const [reader] = yield* Database.query((db) =>
+    db
+      .select({ email: schema.user.email, role: schema.member.role })
+      .from(schema.book)
+      .innerJoin(schema.bookOrder, eq(schema.bookOrder.bookId, schema.book.id))
+      .innerJoin(schema.user, eq(schema.user.id, schema.bookOrder.placedBy))
+      .innerJoin(
+        schema.member,
+        and(eq(schema.member.userId, schema.user.id), eq(schema.member.organizationId, schema.book.familyId)),
+      )
+      .where(and(eq(schema.book.id, bookId), eq(schema.book.status, "changes"), eq(schema.bookOrder.status, "paid"))),
+  );
+  if (reader && roleCan(reader.role, { book: ["edit"] })) {
+    const auth = yield* Auth;
+    yield* Mailer.use((mailer) =>
+      mailer.send({
+        to: reader.email,
+        idempotencyKey: `book-ready:${bookId}`,
+        subject: "Your book is ready to read",
+        text: "We've drawn every page. Sign in to check the words and pictures, make any changes and approve your book before we print it.",
+        link: auth.appUrl(`/books/${bookId}`),
+      }),
+    );
+  }
+  return null;
 });
 
 /**
@@ -727,8 +761,10 @@ export const makeBook = defineTask({
         ).pipe(Effect.as(null)),
       );
       // A book with no figure to draw is ready to read at once, so its proof starts here.
-      if (pageIds.length === 0)
+      if (pageIds.length === 0) {
         yield* step(ctx, "proof", refreshBookProof(bookId, { requestedBy: null }).pipe(Effect.orDie));
+        yield* step(ctx, "notify", notifyReader(bookId));
+      }
       yield* step(
         ctx,
         "spawn",

@@ -2,7 +2,7 @@ import { NotAuthenticated, unwrapResult } from "@lifestory/core/contracts";
 import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { AppShell, ShellPage } from "~/components/app-shell";
-import { FamilyDrafts, StoryList } from "~/components/family-library";
+import { bookAction, FamilyDrafts, StoryList } from "~/components/family-library";
 import { Landing, landingHead } from "~/components/landing";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
@@ -40,7 +40,8 @@ function Home() {
   if (!data.signedIn) throw new Error("Home renders only for signed-in visitors");
   const { shell, library } = data;
   const { books, drafts, stories, canEdit } = library;
-  const latest = books[0]; // The library lists books newest first.
+  const latest =
+    (canEdit && (books.find((book) => book.returned) ?? books.find((book) => book.status === "changes"))) || books[0];
   return (
     <AppShell shell={shell}>
       <ShellPage title="Home">
@@ -49,7 +50,7 @@ function Home() {
         {latest && (
           <section className="flex flex-col gap-3" aria-labelledby="latest-book">
             <h2 id="latest-book" className="text-lg font-semibold">
-              {drafts.length ? "Latest order" : "Pick up where you left off"}
+              {latest.status === "changes" && canEdit ? "Ready for you" : "Latest order"}
             </h2>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
               <div className="min-w-0">
@@ -60,7 +61,7 @@ function Home() {
               </div>
               <Button asChild variant="outline" size="sm">
                 <Link to="/books/$bookId" params={{ bookId: latest.id }}>
-                  {drafts.length ? "Open book" : canEdit ? "Edit words and print" : "Read"}
+                  {bookAction(latest, canEdit)}
                 </Link>
               </Button>
             </div>
@@ -79,7 +80,7 @@ function Home() {
 
 /** Getting started, shown until the family has a book (Sid, D48). */
 function NextStep() {
-  const steps = ["Choose a story", "Put your family in it", "Check the words and print a proof"];
+  const steps = ["Choose a story", "Preview your family for free", "Order, then approve your book"];
   return (
     <section
       className="flex flex-col gap-4 rounded-lg border bg-card p-5"
@@ -92,7 +93,7 @@ function NextStep() {
           Choose a story and make your first book
         </h2>
         <p className="text-sm text-muted-foreground">
-          Say who plays each part, with up to three photos of each of them, and every page is drawn with them.
+          Start with one photo per person. See the characters before you order, then check every page before we print.
         </p>
       </div>
       <ol className="grid grid-cols-3 gap-2 text-xs">

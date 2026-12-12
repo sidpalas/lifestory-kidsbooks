@@ -243,7 +243,8 @@ Production logs invitation and set-password links until Resend sends them (D39).
    `RESEND_API_KEY: preserve()` to the web service's `env`, then `railway config plan && railway config apply`.
 
 Invites then fail visibly if Resend refuses an email (an unverified domain, a wrong key); the web log has the error and
-the link. Only the web service sends email.
+the link. The worker uses the web service's email settings and public `BETTER_AUTH_URL` to notify the ordering
+editor when a book is ready to read. With the log provider, look in the worker log, not the web mailbox.
 
 ### Agent account
 

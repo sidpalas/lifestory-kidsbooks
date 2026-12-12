@@ -3,11 +3,11 @@
 ## What it is
 
 A parent puts their family into a story (D56, D62): a main photo per role and two recommended extra photos (smiling,
-and the full body), each checked in seconds (`photo.check`), then a "Draw {name}" for each person's character sheet
+and the full body), each checked in seconds (`photo.check`), then one "Preview my family" for all missing character sheets
 (`likeness.sheet`), at the likeness level the story's author set (storybook or faithful), with no cover preview: the
 cover is drawn with the pages after the order; three drawings per person, where "Draw {name} again" (a fresh sheet
 from the same photos), "Draw again with another photo", a note that edits their sheet, or a new photo uses one, and
-"Continue to checkout", where payment places the order (D64). The order deletes the photos, unless the parent
+"Continue to checkout", where the parent confirms delivery details and pays any balance (D64). The order deletes the photos, unless the parent
 opted in to photo review, and draws every figure on every page from the approved sheets (`book.make`,
 `page.figure`). The parent then changes up to 3 pages, each with feedback chips and words and drawn twice (D62), keeping the
 original or either new version, approves a
@@ -29,19 +29,21 @@ which refunds a paid order. Built on the fakes; the Dream Adventure import and a
   person's card, where a drop of several files or a non-photo uploads nothing and says why; on touch screens a
   "Take a photo" button opens the rear camera, since Android 14+ Chrome's picker doesn't offer it), up to three optional extra photos per person, one slot per pose with its own buttons and drop target ("Smiling,
   turned a little" and "Full body or waist up" marked recommended, then the hair; the full-body and hair slots need
-  no face in view), each person's look read from the photo to confirm or correct (swatches, "From the photo" or "You set this"), "Draw {name}", their sheet and six expressions with "Draw {name} again", "Draw again with another photo" (opens the
+  no face in view). "Improve likeness" reveals extra photos and look corrections. "Preview my family" starts the first drawings together, keeping completed sheets on retry. Each sheet and six expressions come with "Draw {name} again", "Draw again with another photo" (opens the
   next empty extra slot's picker; the drawing starts once that photo passes) and a note for another drawing (drawings
   left shown),
-  "Continue to checkout" once everyone is drawn, then the page-change form under each page (chips "Doesn't look like
+  "Continue to checkout" once everyone is drawn. An unfinished checkout keeps the selected format and shipping when available.
+  Only the editor who started checkout gets the coupon restored. Checkout verifies the code and total again.
+  After ordering, the page-change form under each page (chips "Doesn't look like
   {names}", which opens face, hair, age, build and skin, "Looks out of place in the book" and "Something's wrong in
-  the picture", plus optional words; two new versions to choose from) and "Read your book": two steps in order above the
-  editor (read every page, with the changed pages linked; check the proof and approve it, which sends the book for
-  review in the same click), one marked current, a step with a redraw or a render under way marked in progress. The
+  the picture", plus optional words; two new versions to choose from) and "Read your book": the ordering editor gets an email link
+  when the initial pages finish, not on subsequent changes. Check the proof inline, jump to changed or returned pages,
+  and approve the current file to send it to our team. The
   worker makes the proof by itself once the pages settle and again after each change (cast, text, chosen drawing),
   replacing the previous draft, so the step shows one proof of the book as it is; it offers "Approve and send for
   review" once ready, none while a page redraws, and "Try again" after a failed render. The server refuses a replaced
   proof too. The last page offers "Done reading: check your proof ↑".
-  A refused book shows the operator's note and each page's reason. From the order on, a strip of the book's stages (photos, drawing, read and
+  A refused book shows the operator's note and each page's reason. For paid orders it distinguishes a recorded refund from one needing follow-up. Free orders show no refund promise. From the order on, a strip of the book's stages (photos, drawing, read and
   approve, our review, print) marks where it is.
   From the order on, each cast card shows that role's approved sheet as a thumbnail that opens it across the card,
   with the six expressions drawn with it underneath (sheets drawn before the expressions show alone), each with a
@@ -77,7 +79,7 @@ disabled and exhausted codes, concurrent checkouts, expiry, retries, incorrect t
 Set `E2E_SCREENSHOTS` to an absolute directory for the coupon cards at every layout width.
 
 `mise run verify -- e2e -- photo-book` (`apps/web/e2e/photo-book.spec.ts`, about 60 s): a two-role book through the check with one
-bad photo, a refused two-file drop, a dropped photo and one from the camera input, a corrected hair length that reaches the sheet prompt, an extra photo of someone else refused, a back-of-head hair photo the comparison can't place passing with a warning, a new main photo rechecking the extra photos, and the passing ones sent to the sheet, "Draw {name}" for each person, the recommended extra slots, a note and then "Draw again with another photo" using the child's last drawings (the full-body photo
+bad photo, a refused two-file drop, a dropped photo and one from the camera input, a corrected hair length that reaches the sheet prompt, an extra photo of someone else refused, a back-of-head hair photo the comparison can't place passing with a warning, a new main photo rechecking the extra photos, and the passing ones sent to the sheet, "Preview my family", the recommended extra slots, a note and then "Draw again with another photo" under "Change drawing" using the child's last drawings (the full-body photo
 added after the main and smiling ones, drawn without the note), "Draw {name} again" for the grown-up from the same photos and prompt, no cover generated through those drawings, a refused new photo for the child, the order with the photos gone from storage and the cover page drawn from the final sheets and each person's sheet and expressions kept and shown with the cast, three page changes, each drawing two versions (one with the likeness chip narrowed to the face and words, one in
 words, one with a chip alone), the chips stored and turned into the figure prompt's sentences, with keep and use-new, the
 "Read your book" steps (no proof button, the last page leading back to the proof, the proof made by itself with the
