@@ -42,6 +42,26 @@ export const bookStatus = pgEnum("book_status", [
 /** Where a draft's character sheets are (D56): waiting for photos, being drawn, ready, or failed. */
 export const likenessStatus = pgEnum("likeness_status", ["waiting", "drawing", "ready", "failed"]);
 
+export interface DrawnFigure {
+  readonly figure: number;
+  readonly slotId: string;
+  readonly key: string;
+  readonly generationId: string;
+  readonly iou: number;
+  readonly rescaled: boolean;
+  readonly clippedShare: number;
+}
+
+/** A single reservation for the life of a draft. Only checkout can promote it to book_page_art. */
+export interface BookSample {
+  pageId: string;
+  slotId: string;
+  sheetKey: string;
+  expressionsKey: string | null;
+  status: "drawing" | "ready" | "failed";
+  figure: DrawnFigure | null;
+}
+
 /** A family's personalized copy of one story version. */
 export const book = pgTable(
   "book",
@@ -58,6 +78,7 @@ export const book = pgTable(
     /** The parent let our team see the photos while reviewing the book (D56); off by default. */
     photoReview: boolean("photo_review").notNull().default(false),
     likenessStatus: likenessStatus("likeness_status").notNull().default("waiting"),
+    sample: jsonb("sample").$type<BookSample>(),
     orderedAt: timestamp("ordered_at", { withTimezone: true }),
     /** The operator's decision (D57): who, when, and the note sent with a refusal. */
     reviewedBy: text("reviewed_by").references(() => user.id, { onDelete: "set null" }),

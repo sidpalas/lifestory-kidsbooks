@@ -434,7 +434,7 @@ export const PhotoCheckResult = Schema.Struct({
 export type PhotoCheckResult = typeof PhotoCheckResult.Type;
 
 /** The policies' version (D58), recorded with each consent; change it whenever a policy's text changes. */
-export const POLICY_VERSION = "2026-12-12";
+export const POLICY_VERSION = "2026-12-12.2";
 
 /**
  * What OpenAI keeps of what we send (D56), as OPENAI_DATA_RETENTION states it for the OpenAI project: "standard"
@@ -617,6 +617,13 @@ export const BookFlow = Schema.Struct({
   consented: Schema.Boolean,
   ...BookOffer.fields,
   likenessStatus: Schema.Literals(["waiting", "drawing", "ready", "failed"]),
+  sample: Schema.NullOr(
+    Schema.Struct({
+      pageId: Schema.String,
+      slotId: Schema.String,
+      status: Schema.Literals(["available", "drawing", "ready", "failed", "changed"]),
+    }),
+  ),
   likenesses: Schema.Array(
     Schema.Struct({
       slotId: Schema.String,

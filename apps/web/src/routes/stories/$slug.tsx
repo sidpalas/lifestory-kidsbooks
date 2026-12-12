@@ -161,8 +161,8 @@ function StoryPreview() {
                           in the story.
                         </li>
                         <li>
-                          <strong>Pay to create your book.</strong> After payment, we’ll illustrate every page with your
-                          family’s characters.
+                          <strong>Order your book.</strong> Complete checkout to have us illustrate the full book with
+                          your family’s characters.
                         </li>
                         <li>
                           <strong>Review before printing.</strong> Request changes to drawings on up to{" "}

@@ -9,7 +9,7 @@ import { Config, Effect, Schema } from "effect";
 
 import { Auth } from "../auth.ts";
 import { type Age, type Page, pageFigures, type PhotoFigure, storyAssetKey } from "../book-format/index.ts";
-import { loadBook, refreshBookProof } from "../books.ts";
+import { loadBook, matchesSample, refreshBookProof, sampleScene } from "../books.ts";
 import {
   LookChoices,
   lookOf,
@@ -70,15 +70,7 @@ const likenesses = (bookId: string) =>
 
 type LoadedBook = Effect.Success<ReturnType<typeof loadBook>>;
 
-export interface DrawnFigure {
-  readonly figure: number;
-  readonly slotId: string;
-  readonly key: string;
-  readonly generationId: string;
-  readonly iou: number;
-  readonly rescaled: boolean;
-  readonly clippedShare: number;
-}
+export type DrawnFigure = schema.DrawnFigure;
 
 const ATTEMPTS = 3;
 
@@ -617,6 +609,45 @@ export const drawLikenessSheet = defineTask({
     ),
 });
 
+/** Draw only the reserved scene. No order, page rows, proof or notifications. */
+export const drawSample = defineTask({
+  name: "book.sample",
+  params: Schema.Struct({ bookId: Schema.String }),
+  run: ({ bookId }, ctx) =>
+    Effect.gen(function* () {
+      const book = yield* loadBook(bookId).pipe(Effect.catchTag("NotFound", () => Effect.succeed(null)));
+      if (!book || book.sample?.status !== "drawing") return null;
+      const { sample } = book;
+      const scene = sampleScene(book);
+      if (!scene) return null;
+      const figure = yield* drawPageFigures(
+        ctx,
+        book,
+        scene.page,
+        { [sample.slotId]: sample.sheetKey },
+        {
+          expressions: sample.expressionsKey ? { [sample.slotId]: sample.expressionsKey } : {},
+          tag: "sample",
+          outputBase: `${bookPrefix(book.familyId, bookId)}pages/${sample.pageId}/sample`,
+        },
+      ).pipe(
+        Effect.map((drawn) => drawn[0]!),
+        Effect.catchTag("GenerationFailed", () => Effect.succeed(null)),
+      );
+      yield* step(
+        ctx,
+        "store sample",
+        Database.query((db) =>
+          db
+            .update(schema.book)
+            .set({ sample: { ...sample, status: figure ? "ready" : "failed", figure } })
+            .where(eq(schema.book.id, bookId)),
+        ).pipe(Effect.as(null)),
+      );
+      return null;
+    }),
+});
+
 /**
  * Draws every figure of one page, as version `version` (D57: 1 from the order; a parent's change draws 2 and 3, D62),
  * from the approved sheets and never the photo. The last page of an order to finish moves the book on to page changes.
@@ -635,12 +666,29 @@ export const drawPage = defineTask({
       const page = book.manifest.pages.find((candidate) => candidate.pageId === pageId);
       if (!page) return yield* Effect.die(new Error(`book ${bookId} has no page ${pageId}`));
       const sheets = yield* sheetsAtStart(ctx, bookId);
-      const drawn = yield* drawPageFigures(ctx, book, page, sheets, {
-        expressions: yield* expressionsAtStart(ctx, bookId),
-        tag: `v${version}`,
-        outputBase: `${bookPrefix(book.familyId, bookId)}pages/${pageId}/v${version}`,
-        ...(note ? { note } : {}),
-      });
+      const expressions = yield* expressionsAtStart(ctx, bookId);
+      // Freeze this choice too: a sample finishing during a paid draw must not switch inputs on replay.
+      const { sample } = book;
+      const reuse = yield* step(
+        ctx,
+        "reuse sample",
+        Effect.succeed(
+          version === 1 &&
+            !note &&
+            sample?.pageId === pageId &&
+            matchesSample(sample, sheets[sample.slotId] ?? null, expressions[sample.slotId] ?? null)
+            ? sample.figure
+            : null,
+        ),
+      );
+      const drawn = reuse
+        ? [reuse]
+        : yield* drawPageFigures(ctx, book, page, sheets, {
+            expressions,
+            tag: `v${version}`,
+            outputBase: `${bookPrefix(book.familyId, bookId)}pages/${pageId}/v${version}`,
+            ...(note ? { note } : {}),
+          });
       const finished = yield* step(
         ctx,
         "record",

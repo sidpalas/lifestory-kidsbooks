@@ -13,6 +13,7 @@ import {
   composePage,
   coverThumbnail,
   decodeStoryManifest,
+  pageFigures,
   pageText,
   type StoryManifest,
 } from "./book-format/index.ts";
@@ -465,6 +466,7 @@ export const loadBook = Effect.fn("books.load")(function* (bookId: string) {
         status: schema.book.status,
         photoReview: schema.book.photoReview,
         likenessStatus: schema.book.likenessStatus,
+        sample: schema.book.sample,
         orderedAt: schema.book.orderedAt,
         reviewNote: schema.book.reviewNote,
         storyId: schema.story.id,
@@ -518,7 +520,10 @@ export const getBook = Effect.fn("books.get")(function* (userId: string, bookId:
   const story = { storyId: book.storyId, version: book.version };
   const pages = manifest.pages.map((page) => ({
     pageId: page.pageId,
-    layers: chosenLayers(flow, page.pageId) ?? composePage(story, page),
+    layers:
+      flow.sample?.status === "ready" && flow.sample.pageId === page.pageId
+        ? composePage(story, page, () => book.sample?.figure?.key)
+        : (chosenLayers(flow, page.pageId) ?? composePage(story, page)),
     text: pageText(page).map((block, blockIndex) => {
       const edited =
         edits.find((edit) => edit.pageId === page.pageId && edit.blockIndex === blockIndex)?.content ?? null;
@@ -656,6 +661,23 @@ export const currentConsent = Effect.fn("books.currentConsent")(function* (bookI
   return consent?.version === policyVersion(dataRetention) ? consent : null;
 });
 
+// Outside the immutable manifests so published versions can opt in without a reimport. One figure bounds the cost.
+const samplePages: Record<string, string> = {
+  "story_dream_adventure:5": "p13",
+  "story_kite_day:1": "p02",
+};
+
+export function sampleScene(book: Effect.Success<ReturnType<typeof loadBook>>) {
+  const id = book.sample?.pageId ?? samplePages[`${book.storyId}:${book.version}`];
+  const page = book.manifest.pages.find((candidate) => candidate.pageId === id);
+  if (!page) return null;
+  const figures = pageFigures(page);
+  return figures.length === 1 ? { page, slotId: figures[0]!.slotId } : null;
+}
+
+export const matchesSample = (sample: schema.BookSample, sheet: string | null, expressions: string | null) =>
+  sample.sheetKey === sheet && sample.expressionsKey === expressions;
+
 /**
  * A book's photo-book state (D56, D57): likenesses and each drawn page's versions composed for BookPage.
  * Shared with the operator's review, which sees the same, photos included only on an opted-in book.
@@ -722,8 +744,25 @@ export const bookFlow = Effect.fn("books.flow")(function* (
   }
   const { dataRetention } = yield* AppConfig;
   const format = bookFormats.find((candidate) => candidate === order?.format);
+  const scene =
+    editorId && consent && book.status === "draft" && book.likenessStatus === "ready" ? sampleScene(book) : null;
+  let preview: BookFlow["sample"] = null;
+  if (scene) {
+    const { page, slotId } = scene;
+    const person = likenesses.find((row) => row.slotId === slotId);
+    const { sample } = book;
+    if (person?.sheetKey && !person.drawing && !person.poses.some((pose) => pose.checkStatus === "checking")) {
+      const status = !sample
+        ? "available"
+        : matchesSample(sample, person.sheetKey, person.expressionsKey)
+          ? sample.status
+          : "changed";
+      preview = { pageId: page.pageId, slotId, status };
+    }
+  }
   const flow: BookFlow = {
     status: book.status,
+    sample: preview,
     // Only the ordering editor gets their code back. Checkout rechecks availability and total on every submission.
     pendingCheckout:
       order?.payment === "awaiting_payment" && format

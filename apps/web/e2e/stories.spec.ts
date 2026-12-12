@@ -74,7 +74,7 @@ test("the story page lays pages out as the book's spreads: the cover alone, then
       .evaluateAll((els) => els.map((el) => el.parentElement!.parentElement!.getBoundingClientRect().toJSON()));
   const offer = page.getByTestId("book-offer");
   await expect(offer).toContainText("See your characters for free.");
-  await expect(offer).toContainText("After payment, we’ll illustrate every page");
+  await expect(offer).toContainText("Complete checkout to have us illustrate the full book");
   await expect(offer).toContainText("Paperback: $39.00");
   await expect(offer).not.toContainText("Hardcover");
   await expect(offer).toContainText("Standard US shipping is included");

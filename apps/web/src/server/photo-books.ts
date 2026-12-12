@@ -12,6 +12,7 @@ import {
   createCoupon,
   disableCoupon,
   recordConsent,
+  requestSample,
   requestPageChange,
   reviewBook,
   sendForReview,
@@ -71,6 +72,10 @@ export const setLookFn = createServerFn({ method: "POST" })
     Schema.toStandardSchemaV1(Schema.Struct({ bookId: Schema.String, slotId: Schema.String, look: LookChoices })),
   )
   .handler(({ data }) => respond((user) => setLook(user.id, data)));
+
+export const requestSampleFn = createServerFn({ method: "POST" })
+  .validator(Schema.toStandardSchemaV1(BookId))
+  .handler(({ data }) => respond((user) => requestSample(user.id, data.bookId)));
 
 export const drawSheetFn = createServerFn({ method: "POST" })
   .validator(

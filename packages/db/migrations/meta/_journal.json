@@ -253,6 +253,13 @@
       "when": 1797086520732,
       "tag": "0035_coupon_uses",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797099835747,
+      "tag": "0036_book_sample",
+      "breakpoints": true
     }
   ]
 }

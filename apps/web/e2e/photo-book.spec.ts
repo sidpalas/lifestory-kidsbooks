@@ -206,7 +206,28 @@ test("book coupons reserve the last use once and settle discounted and free chec
     await pay.click();
     await expect(page.getByTestId("book-step").first()).toContainText("Read your book", { timeout: 90000 });
     const second = await startBook(page, "Alex", "Sky");
+    expect(await withCore(({ requestSample }) => requestSample(user!.id, second).pipe(Effect.flip))).toMatchObject({
+      _tag: "InvalidInput",
+    });
     await addPhotos(page, "Alex", "Sky", false);
+    await checkWidths(page, "sample-page", "sample-offer");
+    await page.getByRole("button", { name: "Draw my free sample page" }).click();
+    const sample = page.getByTestId("sample-page");
+    await expect(sample.getByTestId("book-page")).toContainText("The wind tugged", { timeout: 60_000 });
+    await page.reload();
+    await expect(sample.locator('img[src*="/pages/p02/sample/"]')).toBeVisible();
+    await checkWidths(page, "sample-page", "sample-ready");
+    await withCore(({ requestSample }) => requestSample(user!.id, second));
+    const [scene] = await sql<{ key: string }>("select sample->'figure'->>'key' as key from book where id=$1", [
+      second,
+    ]);
+    expect(scene!.key).toContain(`/books/${second}/pages/p02/sample/`);
+    expect((await page.request.get(`/api/files/${scene!.key}`)).status()).toBe(200);
+    const [outsider] = await sql<{ id: string }>(`select id from "user" where email='parent@lifestory.dev'`);
+    expect(await withCore(({ canReadFamilyFile }) => canReadFamilyFile(outsider!.id, scene!.key))).toBe(false);
+    expect(await withCore(({ requestSample }) => requestSample(outsider!.id, second).pipe(Effect.flip))).toMatchObject({
+      _tag: "NotFound",
+    });
     await apply(cost);
     await expect(summary.getByRole("alert")).toContainText("invalid");
     await apply(gift);
@@ -217,8 +238,19 @@ test("book coupons reserve the last use once and settle discounted and free chec
     await expect(summary.getByText("$0.00", { exact: true })).toBeVisible();
     await checkWidths(page, "order-summary", "gift");
     await proceed.click();
-    await page.getByRole("button", { name: "Pay $0.00" }).click();
+    const freeCheckout = page.getByRole("button", { name: "Pay $0.00" });
+    await expect(freeCheckout).toBeVisible();
+    expect(await sql("select status from book where id=$1", [second])).toEqual([{ status: "draft" }]);
+    expect(await sql("select page_id from book_page where book_id=$1", [second])).toEqual([]);
+    expect(await sql("select id from proof where book_id=$1", [second])).toEqual([]);
+    await freeCheckout.click();
     await expect(page.getByTestId("book-step").first()).toContainText("Read your book", { timeout: 90000 });
+    expect(await sql("select object_key from book_page_art where book_id=$1 and page_id='p02'", [second])).toEqual([
+      { object_key: scene!.key },
+    ]);
+    expect(
+      await sql("select id from generation where object_key like $1", [`%/books/${second}/pages/p02/v1/%`]),
+    ).toEqual([]);
     expect(
       await sql(
         "select status,price_cents,coupon_code,shipping_speed,checkout_attempt from book_order where book_id in ($1,$2) order by price_cents",
@@ -614,11 +646,20 @@ test("a parent puts the family into a book from photos, changes pages, and the o
         .getByTestId(`sheet-card-${role}`)
         .getByText(/^Change drawing/)
         .click();
-    await changeDrawing("hero");
+    await page.getByRole("button", { name: "Draw my free sample page" }).click();
+    await page.getByRole("button", { name: /^Adjust .* character$/ }).click({ timeout: 60_000 });
     await page.getByLabel(`What to change about ${child}`).fill("drawing 2: curlier hair");
     await page.getByRole("button", { name: `Redraw ${child} with this note (2 drawings left)` }).click();
     await drawnTo("hero", 2);
     await page.reload();
+    await expect(page.getByTestId("sample-page")).toContainText("hidden the sample");
+    await expect(page.getByTestId("sample-page").getByTestId("book-page")).toHaveCount(0);
+    const [owner] = await sql<{ id: string }>(`select id from "user" where email=$1`, [`photos-${id}@lifestory.dev`]);
+    await withCore(({ requestSample }) => requestSample(owner!.id, bookId));
+    expect(await sql("select sample->>'sheetKey' as sheet from book where id=$1", [bookId])).toEqual([
+      { sheet: firstSheets.find((row) => row.slot_id === "hero")!.sheet_key },
+    ]);
+    await checkWidths(page, "sample-page", "sample-changed");
     await changeDrawing("hero");
     const chooser = page.waitForEvent("filechooser");
     await page.getByTestId("sheet-card-hero").getByRole("button", { name: "Draw again with another photo" }).click();
@@ -741,6 +782,9 @@ test("a parent puts the family into a book from photos, changes pages, and the o
     await evidence(page, "photo-cast-sheets");
     const art = await sql<{ n: number }>("select count(*)::int as n from book_page_art where book_id = $1", [bookId]);
     expect(art[0]!.n).toBe(5);
+    expect(await sql("select object_key from book_page_art where book_id=$1 and page_id='p02'", [bookId])).toEqual([
+      { object_key: expect.stringContaining("/p02/v1/") },
+    ]);
     // The cover, page 1, is drawn by the order from the final sheets: the hero's third drawing.
     const coverFigures = await sql<{ slot_id: string; references: Array<string> }>(
       `select a.slot_id, g.request->'references' as references from book_page_art a join generation g on g.id = a.generation_id

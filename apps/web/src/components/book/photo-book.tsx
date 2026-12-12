@@ -44,6 +44,7 @@ import {
   quoteCouponFn,
   QuoteResult,
   recordConsentFn,
+  requestSampleFn,
   setLookFn,
   requestPageChangeFn,
   sendForReviewFn,
@@ -57,6 +58,7 @@ const fileUrl = (key: string) => `/api/files/${key}`;
 
 /** Whether the server is still working on something the page shows. */
 export const flowBusy = (flow: Flow) =>
+  flow.sample?.status === "drawing" ||
   flow.likenesses.some(
     (likeness) =>
       likeness.checkStatus === "checking" ||
@@ -479,7 +481,7 @@ function PhotoStep({ view }: { view: BookView }) {
         Start with one photo of each person's face: just them, facing the camera, in good light. Two more of each make a
         much better likeness. We check each photo in a few seconds.
       </p>
-      <div className="grid items-start gap-3 md:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
         {view.manifest.characterSlots.map((slot) => (
           <PhotoCard key={slot.slotId} view={view} slotId={slot.slotId} />
         ))}
@@ -780,7 +782,7 @@ function PreviewStep({ view }: { view: BookView }) {
         </Button>
       )}
       <Alert text={preview.error} />
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {manifest.characterSlots.map((slot) => (
           <SheetCard key={slot.slotId} view={view} slotId={slot.slotId} />
         ))}
@@ -791,7 +793,90 @@ function PreviewStep({ view }: { view: BookView }) {
           and we'll look into it.
         </p>
       )}
+      {flow.sample && <SamplePage view={view} sample={flow.sample} />}
       {ready && flow.formats.length > 0 && <Checkout key={view.book.id} view={view} />}
+    </section>
+  );
+}
+
+function SamplePage({ view, sample }: { view: BookView; sample: NonNullable<Flow["sample"]> }) {
+  const { pending, error, run } = useStep();
+  const { slotId, pageId, status } = sample;
+  const name = view.cast[slotId]!.name;
+  const person = view.flow.likenesses.find((row) => row.slotId === slotId)!;
+  const index = view.pages.findIndex((page) => page.pageId === pageId);
+  return (
+    <section
+      data-testid="sample-page"
+      aria-labelledby="sample-title"
+      className="flex max-w-2xl min-w-0 flex-col gap-3 rounded-xl border bg-muted/40 p-4 text-sm [overflow-wrap:anywhere]"
+    >
+      <h3 id="sample-title" className="text-base font-semibold">
+        {name} in {view.story.title}
+      </h3>
+      {status === "available" && (
+        <>
+          <p>
+            See {name} on a page of the story. You get one free sample per draft, so make any changes to the character
+            first.
+          </p>
+          <Button
+            className="w-fit"
+            disabled={pending}
+            onClick={() => run(() => requestSampleFn({ data: { bookId: view.book.id } }))}
+          >
+            {pending ? "Starting…" : "Draw my free sample page"}
+          </Button>
+          <Alert text={error} />
+        </>
+      )}
+      {status === "drawing" && (
+        <p role="status">Drawing your sample page… You can come back to this draft while we work.</p>
+      )}
+      {status === "failed" && (
+        <p role="alert">We couldn’t draw the sample. You can still adjust your characters and order the book.</p>
+      )}
+      {status === "changed" && (
+        <p role="status">
+          We’ve hidden the sample because you changed {name}. Your book will use the new drawing. Each draft includes
+          one sample.
+        </p>
+      )}
+      {status === "ready" && (
+        <>
+          <div className="w-fit max-w-full overflow-hidden rounded-sm shadow-sm ring-1 ring-black/10">
+            <ScaledPage trim={view.manifest.trim} scale={0.8}>
+              <BookPage
+                manifest={view.manifest}
+                page={view.manifest.pages[index]!}
+                text={view.pages[index]!.text}
+                illustration={view.pages[index]!.layers.map((layer) => ({ url: fileUrl(layer.key), rect: layer.rect }))}
+                cast={view.cast}
+              />
+            </ScaledPage>
+          </div>
+          <p>
+            Page {index + 1} ·{" "}
+            {person.draws < MAX_SHEET_DRAWS
+              ? "Changing the character will hide this one-time sample. Your book will use the new drawing."
+              : "We’ll use this drawing in your book."}
+          </p>
+          {person.draws < MAX_SHEET_DRAWS && (
+            <Button
+              variant="outline"
+              className="w-fit"
+              onClick={() => {
+                const details = document.getElementById(`change-${slotId}`);
+                details?.setAttribute("open", "");
+                details?.querySelector("summary")?.focus();
+                details?.scrollIntoView({ block: "center" });
+              }}
+            >
+              Adjust {name}’s character
+            </Button>
+          )}
+        </>
+      )}
     </section>
   );
 }
@@ -935,7 +1020,7 @@ function Checkout({ view }: { view: BookView }) {
         Continue to checkout
       </Button>
       <p className="text-xs text-muted-foreground">
-        After checkout, we draw every page and delete your photos
+        After checkout, we finish illustrating your book and delete your photos
         {flow.photoReview ? " after our team reviews the book" : ""}. You can change up to {MAX_PAGE_CHANGES} pages
         before you approve the proof. Our team reviews it before printing. <Policies />
       </p>
@@ -984,7 +1069,7 @@ function SheetCard({ view, slotId }: { view: BookView; slotId: string }) {
       ) : !likeness.sheetKey ? (
         <p className="text-muted-foreground">Ready to draw · {drawingsLeft}</p>
       ) : (
-        <details className="space-y-2">
+        <details id={`change-${slotId}`} className="space-y-2">
           <summary className="cursor-pointer font-medium text-primary">Change drawing · {drawingsLeft}</summary>
           <div className="flex flex-wrap gap-2">
             <Button

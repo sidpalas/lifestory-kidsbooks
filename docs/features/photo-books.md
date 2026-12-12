@@ -7,7 +7,7 @@ and the full body), each checked in seconds (`photo.check`), then one "Preview m
 (`likeness.sheet`), at the likeness level the story's author set (storybook or faithful), with no cover preview: the
 cover is drawn with the pages after the order; three drawings per person, where "Draw {name} again" (a fresh sheet
 from the same photos), "Draw again with another photo", a note that edits their sheet, or a new photo uses one, and
-"Continue to checkout", where the parent confirms delivery details and pays any balance (D64). The order deletes the photos, unless the parent
+an optional free sample page on selected stories, then "Continue to checkout", where the parent confirms delivery details and pays any balance (D64). The order deletes the photos, unless the parent
 opted in to photo review, and draws every figure on every page from the approved sheets (`book.make`,
 `page.figure`). The parent then changes up to 3 pages, each with feedback chips and words and drawn twice (D62), keeping the
 original or either new version, approves a
@@ -17,6 +17,11 @@ which refunds a paid order. Built on the fakes; the Dream Adventure import and a
 
 ## Routes and roles
 
+- After the sheets, an editor can choose "Draw my free sample page" once per draft. `book.sample` draws only the
+  designated scene from its character sheet and expressions. The sample appears above checkout and in the reader.
+  Adjusting that character hides the old illustration without granting another sample. Completed checkout reuses
+  matching art for version 1. A skipped or failed sample never blocks ordering. Samples follow the same file access
+  and draft expiry as other book art.
 - `/admin` → Book coupons (operator only): create, count uses and open reservations, or disable a code.
   A family editor applies one code after drawing the characters. The summary shows the discount, standard shipping
   or the optional faster rate, and the total. Free books include standard US shipping only. Every order still goes
@@ -67,8 +72,10 @@ which refunds a paid order. Built on the fakes; the Dream Adventure import and a
 
 ## Seed data
 
-- `fixtures/stories/kite-day` (The Kite Day): the placeholder format 4 story. Dream Adventure comes with
-  its import.
+- `samplePages` in `packages/core/src/books.ts` maps `storyId:version` to a page ID outside the frozen manifest.
+  Choose a page with one figure. Missing or unsuitable selections leave the original checkout flow intact.
+  The Kite Day v1 uses p02. Dream Adventure v5 uses p13: the sleeping child's unobstructed face fills about a
+  third of the page width, beside the cat. The wide adventure scenes make the face much smaller on a phone.
 - The fake `PhotoCheck` refuses any photo whose file name contains `two-faces`.
 - `IMAGE_PROVIDER=fake` and the fake `PhotoCheck` are the defaults; no API calls in orbs or CI.
 
@@ -76,7 +83,10 @@ which refunds a paid order. Built on the fakes; the Dream Adventure import and a
 
 `mise run verify -- e2e -- photo-book -g coupon` checks operator access, discounted and free orders, invalid,
 disabled and exhausted codes, concurrent checkouts, expiry, retries, incorrect totals and the free order's print hold.
-Set `E2E_SCREENSHOTS` to an absolute directory for the coupon cards at every layout width.
+It also checks that the sample survives reload, stays private, creates no paid pages or proof before $0 checkout,
+and becomes the ordered illustration. The parent photo test below checks changing a character from the sample,
+the one-scene limit and a fresh ordered drawing. Set `E2E_SCREENSHOTS` to an absolute directory for the sample
+and coupon cards at every layout width.
 
 `mise run verify -- e2e -- photo-book` (`apps/web/e2e/photo-book.spec.ts`, about 60 s): a two-role book through the check with one
 bad photo, a refused two-file drop, a dropped photo and one from the camera input, a corrected hair length that reaches the sheet prompt, an extra photo of someone else refused, a back-of-head hair photo the comparison can't place passing with a warning, a new main photo rechecking the extra photos, and the passing ones sent to the sheet, "Preview my family", the recommended extra slots, a note and then "Draw again with another photo" under "Change drawing" using the child's last drawings (the full-body photo

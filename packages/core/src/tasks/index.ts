@@ -1,4 +1,4 @@
-import { checkPhoto, drawPage, drawLikenessSheet, makeBook, releaseBook } from "./photo-books.ts";
+import { checkPhoto, drawPage, drawSample, drawLikenessSheet, makeBook, releaseBook } from "./photo-books.ts";
 import { submitPrint } from "./print-order.ts";
 import { renderProof } from "./render-proof.ts";
 import { makeScreenCopies } from "./screen-copies.ts";
@@ -24,6 +24,7 @@ export const tasks = [
   sweepStorage,
   checkPhoto,
   drawLikenessSheet,
+  drawSample,
   drawPage,
   makeBook,
   releaseBook,

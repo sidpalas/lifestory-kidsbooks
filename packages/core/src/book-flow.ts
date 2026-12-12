@@ -7,7 +7,7 @@ import { Effect, Schema } from "effect";
 
 import { Auth, type SessionUser } from "./auth.ts";
 import { composePage, pageText, resolveText } from "./book-format/index.ts";
-import { bookFlow, bookProofContent, currentConsent, loadBook, refreshBookProof } from "./books.ts";
+import { bookFlow, bookProofContent, currentConsent, loadBook, refreshBookProof, sampleScene } from "./books.ts";
 import { AppConfig } from "./config.ts";
 import {
   type BookFormat,
@@ -40,6 +40,7 @@ import {
   checkPhoto,
   deleteBookPhotos,
   drawPage,
+  drawSample,
   drawLikenessSheet,
   photoObjectKey,
   releaseBook,
@@ -367,6 +368,50 @@ export const drawSheet = Effect.fn("bookFlow.drawSheet")(function* (
     ),
   );
   return { draw };
+});
+
+/** The client can request only the story's chosen scene. Never replace the reservation, even after a redraw. */
+export const requestSample = Effect.fn("bookFlow.requestSample")(function* (userId: string, bookId: string) {
+  const book = yield* editableBook(userId, bookId);
+  yield* requireStatus(book, ["draft"], "This book is already ordered.");
+  const scene = sampleScene(book);
+  if (!scene || book.likenessStatus !== "ready" || !(yield* currentConsent(bookId)))
+    return yield* new InvalidInput({ message: "This sample isn't available yet." });
+  if (book.sample && book.sample.status !== "drawing") return;
+  if (!book.sample) {
+    const { page, slotId } = scene;
+    const [person] = yield* Database.query((db) =>
+      db
+        .select()
+        .from(schema.bookLikeness)
+        .where(and(eq(schema.bookLikeness.bookId, bookId), eq(schema.bookLikeness.slotId, slotId))),
+    );
+    if (!person?.sheetKey || person.drawing)
+      return yield* new InvalidInput({ message: "Finish drawing your characters first." });
+    const sample: schema.BookSample = {
+      pageId: page.pageId,
+      slotId,
+      sheetKey: person.sheetKey,
+      expressionsKey: person.expressionsKey,
+      status: "drawing",
+      figure: null,
+    };
+    yield* Database.query((db) =>
+      db
+        .update(schema.book)
+        .set({ sample })
+        .where(
+          and(
+            eq(schema.book.id, bookId),
+            eq(schema.book.status, "draft"),
+            eq(schema.book.likenessStatus, "ready"),
+            isNull(schema.book.sample),
+          ),
+        ),
+    );
+  }
+  // A retry after a lost enqueue response finds the same task and the same frozen inputs.
+  yield* Jobs.use((jobs) => jobs.spawn(drawSample, { bookId }, { idempotencyKey: `book.sample:${bookId}` }));
 });
 
 export const quoteCoupon = Effect.fn("bookFlow.quoteCoupon")(function* (
