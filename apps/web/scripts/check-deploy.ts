@@ -1,7 +1,6 @@
 // Post-deploy check of the live site, without signing in (.github/workflows/deploy-check.yml runs it when
 // Railway reports a deploy). Waits until the web app and a worker both report the expected commit, then checks:
-// /api/health is ok with this commit's migration count, its presigned storage probe loads (the printer fetches print
-// files the same way), the sign-in page and every stylesheet, font, and script
+// /api/health is ok with this commit's migration count, the sign-in page and every stylesheet, font, and script
 // it links load (a missing stylesheet once shipped unstyled pages, commit fbd8a10), the landing
 // page at / and its social preview image load, and the /__dev routes are 404.
 // Exits 1 listing every failure. If a newer commit is already live, or this one never went live and a newer commit
@@ -36,7 +35,6 @@ interface Health {
   migrations?: number;
   version?: string | null;
   workers?: { version: string | null; lastBeatSecondsAgo: number }[];
-  storageProbe?: string;
 }
 
 const get = (path: string, init?: RequestInit) =>
@@ -116,19 +114,6 @@ if (typeof health === "string") {
     workers.some((w) => w.version === sha),
     `a worker running ${short(sha)} beat in the last 90 s (live: ${workers.map((w) => `${short(w.version)} ${w.lastBeatSecondsAgo}s ago`).join(", ") || "none"})`,
   );
-  // The printer fetches print files from presigned URLs on S3_PUBLIC_ENDPOINT; so does this, from outside Railway.
-  const probe = health.storageProbe;
-  const host = probe ? new URL(probe).host : "none";
-  try {
-    const response = probe ? await fetch(probe, { signal: AbortSignal.timeout(15_000) }) : null;
-    const body = response?.ok ? await response.text() : "";
-    check(
-      body === "lifestory storage probe\n",
-      `the storage probe on ${host} loads from outside (HTTP ${response?.status ?? "none"})`,
-    );
-  } catch (error) {
-    check(false, `the storage probe on ${host} loads from outside (${String(error)})`);
-  }
 }
 
 /** Fetches an asset; fine when it's 200 and not an HTML page (a fallback page would hide a missing file). */

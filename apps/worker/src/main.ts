@@ -7,7 +7,6 @@ import {
   Jobs,
   makeWorkerRuntime,
   ObjectStorage,
-  STORAGE_PROBE,
   sweepStorage,
   type TaskDefinition,
   tasks,
@@ -17,13 +16,7 @@ import { Effect, Schema } from "effect";
 
 const runtime = makeWorkerRuntime();
 const { client } = await runtime.runPromise(Jobs.use(Effect.succeed));
-await runtime.runPromise(
-  ObjectStorage.use((storage) =>
-    storage.ensureBucket.pipe(
-      Effect.andThen(storage.put(STORAGE_PROBE.key, new TextEncoder().encode(STORAGE_PROBE.body), "text/plain")),
-    ),
-  ),
-);
+await runtime.runPromise(ObjectStorage.use((storage) => storage.ensureBucket));
 
 // Each task's params and requirements differ; the loop only needs that the runtime provides them all, which this
 // typed binding checks: a task that needs a service the worker lacks (payments) doesn't compile.

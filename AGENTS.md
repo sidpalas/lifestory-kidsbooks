@@ -208,8 +208,7 @@ row's family, not only the session's active family.
 ### Object storage
 
 Every key starts with its owner (D31): `families/<familyId>/` for anything holding family data,
-`stories/<storyId>/v<n>/` for story assets and caches, `system/` for the deployment's own (`STORAGE_PROBE`, which the
-post-deploy check fetches through a presigned URL). The `storage.sweep` task deletes the files of families that no
+`stories/<storyId>/v<n>/` for story assets and caches, `system/` for the deployment's own. The `storage.sweep` task deletes the files of families that no
 longer exist, unapproved proofs after 30 days, and whatever the removed worker check left under `samples/`; a new kind
 of object gets an owner prefix, and an expiry rule in `packages/core/src/tasks/sweep-storage.ts` if it shouldn't live as
 long as its owner.
