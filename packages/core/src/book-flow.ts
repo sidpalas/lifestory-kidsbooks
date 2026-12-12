@@ -11,6 +11,7 @@ import { bookFlow, bookProofContent, currentConsent, loadBook, refreshBookProof 
 import { AppConfig } from "./config.ts";
 import {
   type BookFormat,
+  type ShippingSpeed,
   consentStatements,
   LookChoices,
   canChangePage,
@@ -30,7 +31,7 @@ import { requireFamilyAccess } from "./families.ts";
 import { figureRules } from "./figure.ts";
 import { Jobs } from "./jobs.ts";
 import { Mailer } from "./mailer.ts";
-import { Payments, refundOrder, startCheckout } from "./payments.ts";
+import { couponPrice, Payments, refundOrder, startCheckout } from "./payments.ts";
 import { releaseUpload, reserveUpload } from "./photo-uploads.ts";
 import { printIssues } from "./printing.ts";
 import { proofPageText, sameProofContent } from "./proofs.ts";
@@ -367,6 +368,15 @@ export const drawSheet = Effect.fn("bookFlow.drawSheet")(function* (
   return { draw };
 });
 
+export const quoteCoupon = Effect.fn("bookFlow.quoteCoupon")(function* (
+  userId: string,
+  input: { bookId: string; code: string; format: BookFormat },
+) {
+  const book = yield* editableBook(userId, input.bookId);
+  yield* requireStatus(book, ["draft"], "This book is already ordered.");
+  return yield* couponPrice(book.id, input.code, input.format);
+});
+
 /**
  * "Make my book" (D57): opens Stripe Checkout for the order (D64) and answers its URL, or null when nothing is left to
  * pay; the book is ordered once the payment settles (`settleCheckout`). Every sheet must be drawn, and the printer must
@@ -374,9 +384,15 @@ export const drawSheet = Effect.fn("bookFlow.drawSheet")(function* (
  */
 export const orderBook = Effect.fn("bookFlow.order")(function* (
   userId: string,
-  bookId: string,
-  format: BookFormat = "paperback",
+  input: {
+    bookId: string;
+    format: BookFormat;
+    shippingSpeed: ShippingSpeed;
+    code: string | null;
+    expectedTotal: number;
+  },
 ) {
+  const { bookId, format } = input;
   const book = yield* editableBook(userId, bookId);
   if (book.status !== "draft") return { checkoutUrl: null };
   if (book.likenessStatus !== "ready")
@@ -388,7 +404,7 @@ export const orderBook = Effect.fn("bookFlow.order")(function* (
     return yield* new InvalidInput({ message: `We can't print this book yet: ${issues.join("; ")}.` });
   if (!(yield* currentConsent(book.id)))
     return yield* new InvalidInput({ message: "Reload the book and agree to the current terms before checkout." });
-  return { checkoutUrl: yield* startCheckout(checkout, { userId, bookId, title: book.title, format }) };
+  return { checkoutUrl: yield* startCheckout(checkout, { ...input, userId }) };
 });
 
 /**

@@ -23,16 +23,16 @@ import {
   unwrapResult,
 } from "@lifestory/core/contracts";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { Exit, Schema } from "effect";
 import { CameraIcon } from "lucide-react";
 import { type ChangeEvent, useCallback, useEffect, useState } from "react";
 
 import { BookPage, ScaledPage } from "~/components/book/BookPage";
 import { lookFields, LookSelect } from "~/components/book/look-fields";
-import { formatPrice, shippingNote, unavailable } from "~/components/book/offer";
+import { dollars, formatPrice, unavailable } from "~/components/book/offer";
 import { type ProofList, ProofPanel } from "~/components/book/ProofPanel";
 import { Button } from "~/components/ui/button";
 import { FileInput } from "~/components/ui/file-input";
+import { Input } from "~/components/ui/input";
 import { cn } from "~/lib/utils";
 import { BookProofsResult, listBookProofsFn, RequestBookProofResult, requestBookProofFn } from "~/server/books";
 import {
@@ -41,6 +41,8 @@ import {
   FlowStepResult,
   OrderBookResult,
   orderBookFn,
+  quoteCouponFn,
+  QuoteResult,
   recordConsentFn,
   setLookFn,
   requestPageChangeFn,
@@ -97,9 +99,6 @@ function useStep() {
   };
   return { error, pending, run };
 }
-
-/** `{ ok: true }` as a step answers it, for a step that has already read its own result. */
-const FLOW_OK = Schema.encodeSync(FlowStepResult)(Exit.succeed({ ok: true }));
 
 function Alert({ text }: { text: string | null }) {
   return text ? (
@@ -729,16 +728,6 @@ function PhotoReviewNote({ view, canEdit }: { view: BookView; canEdit: boolean }
 
 function PreviewStep({ view }: { view: BookView }) {
   const { flow, manifest } = view;
-  const order = useStep();
-  // The order answers Checkout's URL (D64); the book is ordered once the payment settles.
-  const [format, setFormat] = useState<BookFormat>("paperback");
-  const placeOrder = () =>
-    order.run(async () => {
-      const result = await orderBookFn({ data: { bookId: view.book.id, format } });
-      const { checkoutUrl } = unwrapResult(OrderBookResult)(result as never);
-      if (checkoutUrl) window.location.assign(checkoutUrl);
-      return FLOW_OK;
-    });
   if (!flow.likenesses.some((likeness) => likeness.checkStatus === "passed" || likeness.sheetKey)) return null;
   const ready = flow.likenessStatus === "ready";
   return (
@@ -761,36 +750,147 @@ function PreviewStep({ view }: { view: BookView }) {
           and we'll look into it.
         </p>
       )}
-      {ready && (
-        <>
-          <fieldset className="flex flex-col gap-2 text-sm">
-            <legend className="mb-1 font-medium">Your printed book</legend>
-            {flow.formats.map((option) => (
-              <label key={option.format} className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="book-format"
-                  value={option.format}
-                  checked={format === option.format}
-                  onChange={() => setFormat(option.format)}
-                />
-                {formatPrice(option)}
-              </label>
-            ))}
-          </fieldset>
-          <p className="text-sm">{shippingNote(flow.fasterShipping)}</p>
-          <Button className="w-fit" disabled={order.pending} onClick={placeOrder}>
-            Continue to checkout
-          </Button>
-          <p className="text-xs text-muted-foreground">
-            You place your order when you pay. We then draw every page and delete your photos
-            {flow.photoReview ? " after our team reviews the book" : ""}. You can change up to {MAX_PAGE_CHANGES} pages
-            before you approve the proof. Our team reviews it before printing. <Policies />
-          </p>
-        </>
-      )}
-      <Alert text={order.error} />
+      {ready && flow.formats.length > 0 && <Checkout key={view.book.id} view={view} />}
     </section>
+  );
+}
+
+function Checkout({ view }: { view: BookView }) {
+  const { flow } = view;
+  const bookId = view.book.id;
+  const [format, setFormat] = useState<BookFormat>(flow.formats[0]!.format);
+  const [code, setCode] = useState("");
+  const [coupon, setCoupon] = useState<{ code: string; priceCents: number } | null>(null);
+  const [faster, setFaster] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
+  const price = flow.formats.find((o) => o.format === format)!.priceCents;
+  const free = coupon?.priceCents === 0;
+  const shipping = faster && !free ? (flow.fasterShippingCents ?? 0) : 0;
+  const total = (coupon?.priceCents ?? price) + shipping;
+  async function submit(apply: boolean) {
+    setError(null);
+    setPending(true);
+    try {
+      if (apply) {
+        const quote = unwrapResult(QuoteResult)(await quoteCouponFn({ data: { bookId, format, code } }));
+        setCoupon(quote);
+        if (!quote.priceCents) setFaster(false);
+      } else {
+        const result = await orderBookFn({
+          data: {
+            bookId,
+            format,
+            code: coupon?.code ?? null,
+            shippingSpeed: shipping ? "faster" : "standard",
+            expectedTotal: total,
+          },
+        });
+        const { checkoutUrl } = unwrapResult(OrderBookResult)(result);
+        if (checkoutUrl) window.location.assign(checkoutUrl);
+        else await router.invalidate();
+      }
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <fieldset
+      disabled={pending}
+      data-testid="order-summary"
+      className="flex max-w-lg min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 text-sm"
+    >
+      <fieldset className="flex flex-col gap-2 text-sm">
+        <legend className="mb-1 font-medium">Your printed book</legend>
+        {flow.formats.map((option) => (
+          <label key={option.format} className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="book-format"
+              value={option.format}
+              checked={format === option.format}
+              onChange={() => {
+                setFormat(option.format);
+                setCoupon(null);
+                setError(null);
+              }}
+            />
+            {formatPrice(option)}
+          </label>
+        ))}
+      </fieldset>
+      {coupon ? (
+        <div className="flex items-center justify-between gap-2">
+          <span className="wrap-anywhere">Coupon {coupon.code}</span>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setCoupon(null);
+              setCode("");
+              setError(null);
+            }}
+          >
+            Remove
+          </Button>
+        </div>
+      ) : (
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit(true);
+          }}
+        >
+          <Input
+            aria-label="Coupon code"
+            placeholder="Coupon code"
+            autoComplete="off"
+            maxLength={32}
+            value={code}
+            onChange={(e) => {
+              setCode(e.target.value);
+              setError(null);
+            }}
+          />
+          <Button variant="outline" type="submit" disabled={!code.trim()}>
+            Apply
+          </Button>
+        </form>
+      )}
+      <Alert text={error} />
+      <div aria-live="polite" className="grid gap-2 tabular-nums">
+        {coupon && (
+          <p className="flex justify-between font-medium text-emerald-800">
+            <span>Discount</span>
+            <span>−{dollars(price - coupon.priceCents)}</span>
+          </p>
+        )}
+        {!shipping && <p>Standard US shipping is included.</p>}
+        {!free && flow.fasterShippingCents !== null && (
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={faster} onChange={(e) => setFaster(e.target.checked)} />
+            Faster US shipping (+{dollars(flow.fasterShippingCents)})
+          </label>
+        )}
+        <p className="flex justify-between border-t pt-3 text-base font-semibold">
+          <span>Total</span>
+          <span>{dollars(total)}</span>
+        </p>
+        {free && <p>No payment needed. Enter your delivery details at checkout.</p>}
+      </div>
+      <Button disabled={!!code.trim() && !coupon} onClick={() => void submit(false)}>
+        Continue to checkout
+      </Button>
+      <p className="text-xs text-muted-foreground">
+        After checkout, we draw every page and delete your photos
+        {flow.photoReview ? " after our team reviews the book" : ""}. You can change up to {MAX_PAGE_CHANGES} pages
+        before you approve the proof. Our team reviews it before printing. <Policies />
+      </p>
+    </fieldset>
   );
 }
 

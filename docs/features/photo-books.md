@@ -17,6 +17,10 @@ which refunds a paid order. Built on the fakes; the Dream Adventure import and a
 
 ## Routes and roles
 
+- `/admin` → Book coupons (operator only): create, count uses and open reservations, or disable a code.
+  A family editor applies one code after drawing the characters. The summary shows the discount, standard shipping
+  or the optional faster rate, and the total. Free books include standard US shipping only. Every order still goes
+  through Stripe Checkout, proof approval and operator review.
 - Story page: sample pages, roles, printable formats at Stripe's prices, shipping and both approvals come before the form.
   "Create your characters" starts a draft for owners and editors. Unprintable stories allow a names-only preview without photos or checkout.
   Drafts with an older policy version ask for consent again before photos or checkout.
@@ -68,6 +72,10 @@ which refunds a paid order. Built on the fakes; the Dream Adventure import and a
 
 ## Verify
 
+`mise run verify -- e2e -- photo-book -g coupon` checks operator access, discounted and free orders, invalid,
+disabled and exhausted codes, concurrent checkouts, expiry, retries, incorrect totals and the free order's print hold.
+Set `E2E_SCREENSHOTS` to an absolute directory for the coupon cards at every layout width.
+
 `mise run verify -- e2e -- photo-book` (`apps/web/e2e/photo-book.spec.ts`, about 60 s): a two-role book through the check with one
 bad photo, a refused two-file drop, a dropped photo and one from the camera input, a corrected hair length that reaches the sheet prompt, an extra photo of someone else refused, a back-of-head hair photo the comparison can't place passing with a warning, a new main photo rechecking the extra photos, and the passing ones sent to the sheet, "Draw {name}" for each person, the recommended extra slots, a note and then "Draw again with another photo" using the child's last drawings (the full-body photo
 added after the main and smiling ones, drawn without the note), "Draw {name} again" for the grown-up from the same photos and prompt, no cover generated through those drawings, a refused new photo for the child, the order with the photos gone from storage and the cover page drawn from the final sheets and each person's sheet and expressions kept and shown with the cast, three page changes, each drawing two versions (one with the likeness chip narrowed to the face and words, one in
@@ -87,7 +95,9 @@ with the message on the person's card, and that an unpaid order raises nothing w
 
 - "Continue to checkout" opens Stripe Checkout (D64) and the book is ordered once the payment settles (the webhook or the
   return to the book, whichever is first). Locally that's Vercel's emulator (`mise run dev` starts it; the `stripe`
-  orb service), whose page has one "Pay $39" button. Checkout sends the parent back to `BETTER_AUTH_URL`, the orb
+  orb service), whose page says "Pay $0.00" even for a free book. It omits shipping, totals and currency in its
+  response, so only the local test adapter reads the price from session metadata. A real free Checkout returns
+  `no_payment_required`; only a matching zero-dollar coupon order accepts it. Checkout sends the parent back to `BETTER_AUTH_URL`, the orb
   portal in an orb. The e2e specs start their own emulator and pay there, and refuse to run while `.env` sets a
   `STRIPE_` setting other than `STRIPE_LIVE`.
 - Every photo the server stores counts toward the uploader's limits (D59, `photo_upload`): a burst per 10 minutes

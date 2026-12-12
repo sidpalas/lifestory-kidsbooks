@@ -388,7 +388,8 @@ function Decision({
         {print.orderStatus === "refunded" ? (
           <p data-testid="review-refund">Refunded in full.</p>
         ) : (
-          print.orderStatus === "paid" && (
+          print.orderStatus === "paid" &&
+          !print.free && (
             <p className="text-destructive" data-testid="review-refund">
               Not refunded: refund it in Stripe's dashboard.
             </p>
@@ -444,7 +445,7 @@ function Decision({
           disabled={pending || !reasons}
           onClick={() => void decide("refuse")}
         >
-          {print.orderStatus === "paid" ? "Refuse and refund" : "Refuse the book"}
+          {print.orderStatus === "paid" && !print.free ? "Refuse and refund" : "Refuse the book"}
         </Button>
       </div>
       <Alert text={error} />

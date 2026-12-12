@@ -1,3 +1,6 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+
 import { ConfigProvider, Effect, Exit, Layer } from "effect";
 import { Stripe } from "stripe";
 import { describe, expect, it } from "vitest";
@@ -52,6 +55,80 @@ describe("LiveTogether", () => {
   });
 });
 
+it("offers exactly the quoted shipping rate and collects a phone and US address even when Stripe requires no payment", async () => {
+  // Exercise the Stripe SDK path that the emulator doesn't implement (inline prices and shipping rates).
+  const requests: URLSearchParams[] = [];
+  const server = createServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    if (req.url?.startsWith("/v1/shipping_rates/")) {
+      res.end(JSON.stringify({ fixed_amount: { currency: "usd", amount: req.url.endsWith("faster") ? 975 : 0 } }));
+      return;
+    }
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      requests.push(new URLSearchParams(body));
+      res.end(
+        JSON.stringify({
+          id: "cs_test",
+          status: "complete",
+          payment_status: "no_payment_required",
+          currency: "usd",
+          amount_total: 0,
+          metadata: { orderId: "one", format: "paperback" },
+          customer_details: { phone: "5555550123" },
+          collected_information: { shipping_details: { name: "Pat", address: { country: "US", city: "Austin" } } },
+        }),
+      );
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const checkout = makeStripeCheckout({
+      apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      secretKey: "rk_test_local",
+      webhookSecret: "unused",
+      priceIds: { paperback: "price_p", hardcover: "price_h" },
+      shippingRates: { standard: "standard", faster: "faster" },
+    });
+    expect(await Effect.runPromise(checkout.fasterShippingCents)).toBe(975);
+    for (const [shippingSpeed, discountedCents] of [
+      ["standard", 0],
+      ["faster", 1875],
+    ] as const) {
+      const session = await Effect.runPromise(
+        checkout.create({
+          format: "paperback",
+          orderId: "one",
+          bookId: "book",
+          discountedCents,
+          shippingSpeed,
+          email: "parent@example.com",
+          successUrl: "https://example.com/success",
+          cancelUrl: "https://example.com/cancel",
+          idempotencyKey: shippingSpeed,
+        }),
+      );
+      const data = requests.at(-1)!;
+      expect(data.get("line_items[0][price_data][unit_amount]")).toBe(String(discountedCents));
+      expect(data.get("shipping_options[0][shipping_rate]")).toBe(shippingSpeed);
+      expect(data.has("shipping_options[1][shipping_rate]")).toBe(false);
+      expect(data.get("shipping_address_collection[allowed_countries][0]")).toBe("US");
+      expect(data.get("phone_number_collection[enabled]")).toBe("true");
+      if (!discountedCents)
+        expect(session).toMatchObject({
+          paid: false,
+          noPaymentRequired: true,
+          amountCents: 0,
+          currency: "USD",
+          shipping: { name: "Pat", phone: "5555550123", address: { city: "Austin" } },
+        });
+    }
+  } finally {
+    server.close();
+  }
+});
+
 describe("webhookSession", () => {
   const secret = "whsec_test_secret";
   const checkout = makeStripeCheckout({
@@ -67,9 +144,13 @@ describe("webhookSession", () => {
     Effect.runPromiseExit(checkout.webhookSession(body, signature));
 
   it("names the session of a signed settling event, ignores other events, and refuses a bad signature", async () => {
-    for (const type of ["checkout.session.completed", "checkout.session.async_payment_succeeded"])
+    for (const type of [
+      "checkout.session.completed",
+      "checkout.session.async_payment_succeeded",
+      "checkout.session.expired",
+    ])
       expect(await read(signed(type))).toEqual(Exit.succeed("cs_1"));
-    expect(await read(signed("checkout.session.expired"))).toEqual(Exit.succeed(null));
+    expect(await read(signed("customer.created"))).toEqual(Exit.succeed(null));
     const good = signed("checkout.session.completed");
     // The same signature over a different body (a forged session), or none at all.
     expect(Exit.isFailure(await read({ ...good, body: good.body.replace("cs_1", "cs_2") }))).toBe(true);

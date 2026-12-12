@@ -1,12 +1,20 @@
 // Admin: the operator's tools, apart from Studio (making stories) and Sharing (one's own family). Only the
 // operator reaches it: listing authors fails with Forbidden for anyone else, so the page is not found for them, and
 // every action below checks the operator role on the server again.
-import { Forbidden, NotAuthenticated, NotFound, type OrderedBook, unwrapResult } from "@lifestory/core/contracts";
+import {
+  type Coupon,
+  Forbidden,
+  NotAuthenticated,
+  NotFound,
+  type OrderedBook,
+  unwrapResult,
+} from "@lifestory/core/contracts";
 import { createFileRoute, Link, notFound, redirect, useHydrated, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { ShellPage } from "~/components/app-shell";
 import { message } from "~/components/authoring/fields";
+import { dollars } from "~/components/book/offer";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Input } from "~/components/ui/input";
@@ -14,14 +22,28 @@ import { Label } from "~/components/ui/label";
 import { cn } from "~/lib/utils";
 import { AuthorsResult, ChangeAuthorsResult, grantAuthorFn, listAuthorsFn, revokeAuthorFn } from "~/server/authoring";
 import { inviteFamilyFn, InviteFamilyResult } from "~/server/families";
-import { listReviewQueueFn, ReviewQueueResult } from "~/server/photo-books";
+import {
+  listReviewQueueFn,
+  ReviewQueueResult,
+  CouponsResult,
+  listCouponsFn,
+  createCouponFn,
+  disableCouponFn,
+  FlowStepResult,
+} from "~/server/photo-books";
 import { listOrderedBooksFn, OrderedBooksResult } from "~/server/printing";
 
 export const Route = createFileRoute("/_family/admin")({
   loader: async () => {
     try {
-      const [authors, queue, books] = await Promise.all([listAuthorsFn(), listReviewQueueFn(), listOrderedBooksFn()]);
+      const [authors, queue, books, coupons] = await Promise.all([
+        listAuthorsFn(),
+        listReviewQueueFn(),
+        listOrderedBooksFn(),
+        listCouponsFn(),
+      ]);
       return {
+        coupons: unwrapResult(CouponsResult)(coupons),
         authors: unwrapResult(AuthorsResult)(authors),
         queue: unwrapResult(ReviewQueueResult)(queue),
         books: unwrapResult(OrderedBooksResult)(books),
@@ -33,13 +55,14 @@ export const Route = createFileRoute("/_family/admin")({
     }
   },
   component: function Admin() {
-    const { authors, queue, books } = Route.useLoaderData();
+    const { authors, queue, books, coupons } = Route.useLoaderData();
     return (
       <ShellPage
         title="Admin"
         description="Operator only: ordered books and what needs you, who can use Lifestory and who can write stories."
       >
         <Books books={books} queue={queue} />
+        <Coupons coupons={coupons} />
         <div className="grid gap-6 lg:grid-cols-2">
           <section className="flex flex-col gap-3" aria-labelledby="admin-families">
             <h2 id="admin-families" className="text-lg font-semibold">
@@ -58,6 +81,134 @@ export const Route = createFileRoute("/_family/admin")({
     );
   },
 });
+
+function Coupons({ coupons }: { coupons: readonly Coupon[] }) {
+  const router = useRouter();
+  const hydrated = useHydrated();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [free, setFree] = useState(false);
+  async function save(action: () => ReturnType<typeof createCouponFn>, form?: HTMLFormElement) {
+    setPending(true);
+    setError(null);
+    try {
+      unwrapResult(FlowStepResult)(await action());
+      form?.reset();
+      if (form) setFree(false);
+      await router.invalidate();
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <Card data-testid="coupons">
+      <CardHeader>
+        <CardTitle>Book coupons</CardTitle>
+        <CardDescription>
+          Set the price for one printed book, including standard US shipping. Anyone with the code can use it up to the
+          shared limit.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const fields = new FormData(form);
+            const data = {
+              code: String(fields.get("code")),
+              priceCents: free ? 0 : Math.round(Number(fields.get("price")) * 100),
+              maxUses: Number(fields.get("uses")),
+            };
+            void save(() => createCouponFn({ data }), form);
+          }}
+        >
+          <fieldset
+            disabled={!hydrated || pending}
+            className="grid min-w-0 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_auto]"
+          >
+            <label className="grid gap-2 text-sm font-medium">
+              Coupon code
+              <Input
+                name="code"
+                required
+                minLength={6}
+                maxLength={32}
+                autoComplete="off"
+                placeholder="6–32 characters"
+                className="uppercase placeholder:normal-case"
+              />
+            </label>
+            <label className="grid gap-2 text-sm font-medium">
+              Book price ($)
+              <Input
+                type="number"
+                name="price"
+                min="0.50"
+                step="0.01"
+                required
+                disabled={free}
+                placeholder={free ? "0.00" : "18.75"}
+                key={String(free)}
+              />
+            </label>
+            <label className="grid gap-2 text-sm font-medium">
+              Use limit
+              <Input type="number" name="uses" min={1} max={10000} required defaultValue="1" />
+            </label>
+            <Button type="submit">Create coupon</Button>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2">
+              <input type="checkbox" checked={free} onChange={(e) => setFree(e.target.checked)} />
+              Free book and standard shipping
+            </label>
+          </fieldset>
+        </form>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        {coupons.length > 0 && (
+          <>
+            <ul className="max-h-72 divide-y overflow-auto border-y text-sm">
+              {coupons.map((c) => (
+                <li key={c.code} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                  <div className="min-w-0">
+                    <strong className="wrap-anywhere">{c.code}</strong> ·{" "}
+                    {c.priceCents ? dollars(c.priceCents) : "Free"}
+                    <p className="text-muted-foreground">
+                      {c.used} of {c.maxUses} used · {c.reserved} in checkout
+                    </p>
+                  </div>
+                  {c.disabled ? (
+                    "Disabled"
+                  ) : c.used >= c.maxUses ? (
+                    "Used up"
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={pending}
+                      aria-label={`Disable ${c.code}`}
+                      onClick={() => void save(() => disableCouponFn({ data: { code: c.code } }))}
+                    >
+                      Disable
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground">
+              Disabling stops new checkouts. Open checkouts keep their price for up to an hour.
+            </p>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
 
 /** How many "Needs you" rows Admin shows before sending the operator to the full list. */
 const NEEDS_YOU_SHOWN = 8;

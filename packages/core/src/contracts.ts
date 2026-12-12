@@ -578,8 +578,16 @@ export const BookFormat = Schema.Literals(bookFormats);
 export type BookFormat = typeof BookFormat.Type;
 export const BookOffer = Schema.Struct({
   formats: Schema.Array(Schema.Struct({ format: BookFormat, priceCents: Schema.Number, currency: Schema.String })),
-  fasterShipping: Schema.Boolean,
+  fasterShippingCents: Schema.NullOr(Schema.Number),
 });
+export const CouponInput = Schema.Struct({ code: Schema.String, priceCents: Schema.Int, maxUses: Schema.Int });
+export const Coupon = Schema.Struct({
+  ...CouponInput.fields,
+  disabled: Schema.Boolean,
+  used: Schema.Number,
+  reserved: Schema.Number,
+});
+export type Coupon = typeof Coupon.Type;
 /** Standard shipping is in the price (Lulu's MAIL); faster is an upcharge (Lulu's GROUND_HD) (D64). */
 export const ShippingSpeed = Schema.Literals(["standard", "faster"]);
 export type ShippingSpeed = typeof ShippingSpeed.Type;
@@ -677,6 +685,7 @@ export type PrintStatus = typeof PrintStatus.Type;
 export const PrintView = Schema.Struct({
   /** `book_order.status`, owned by payment: printing starts only from `paid`. Null for a book never ordered. */
   orderStatus: Schema.NullOr(Schema.String),
+  free: Schema.Boolean,
   printOrder: Schema.NullOr(
     Schema.Struct({
       status: PrintStatus,

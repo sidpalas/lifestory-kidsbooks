@@ -1,9 +1,10 @@
-import type { ServerServices } from "@lifestory/core";
+import type { CheckoutSession, ServerServices } from "@lifestory/core";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { Effect } from "effect";
 
 import { someoneNew } from "./drawn.ts";
 import { expectContained, SCREEN_WIDTHS } from "./layout.ts";
+import { emulatorEnv, emulatorPort } from "./stripe-emulator.ts";
 
 // A photo book end to end on the fakes (D56, D57, D58): consent, a photo per role with one refused by the check, each
 // person drawn when the parent asks, two notes that use the child's last drawings (then their photo can't change), the order (photos gone), three page changes kept or used, a proof, review and the
@@ -121,6 +122,203 @@ const signedIn = async (browser: Browser, email: string, path: string) => {
   await page.goto(`/__dev/log-me-in/${email}?returnTo=${encodeURIComponent(path)}`);
   return { context, page };
 };
+
+const checkWidths = async (p: Page, testId: string, name: string) => {
+  const card = p.getByTestId(testId);
+  for (const width of SCREEN_WIDTHS) {
+    await p.setViewportSize({ width, height: 1050 });
+    await expectContained(card);
+    await card.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    if (process.env.E2E_SCREENSHOTS)
+      await card.screenshot({ path: `${process.env.E2E_SCREENSHOTS}/${name}-${width}.png` });
+  }
+  await p.setViewportSize({ width: 1280, height: 800 });
+};
+
+test("book coupons reserve the last use once and settle discounted and free checkouts", async ({ browser }) => {
+  test.setTimeout(200_000);
+  const id = unique().toUpperCase();
+  const cost = `FAMILY-${id}`,
+    gift = `GIFT-${id}`,
+    disabled = `OLD-${id}`;
+  const admin = await signedIn(browser, "operator@lifestory.dev", "/admin");
+  const email = `coupon-${id.toLowerCase()}@lifestory.dev`;
+  const { page, context } = await signedIn(browser, email, "/");
+  try {
+    const panel = admin.page.getByTestId("coupons");
+    for (const code of [disabled, cost, gift]) {
+      await panel.getByLabel("Coupon code").fill(code);
+      if (code === cost) await panel.getByLabel("Book price").fill("18.75");
+      else await panel.getByLabel("Free book").check();
+      await panel.getByRole("button", { name: "Create coupon" }).click();
+      await expect(panel.getByText(code, { exact: true })).toBeVisible();
+    }
+    await panel.getByRole("button", { name: `Disable ${disabled}` }).click();
+    await expect(panel.getByRole("listitem").filter({ hasText: disabled })).toContainText("Disabled");
+    await checkWidths(admin.page, "coupons", "admin");
+    const first = await startBook(page, "Jules", "Pat");
+    await addPhotos(page, "Jules", "Pat", false);
+    const summary = page.getByTestId("order-summary");
+    const apply = async (code: string) => {
+      await summary.getByLabel("Coupon code").fill(code);
+      await summary.getByRole("button", { name: "Apply" }).click();
+    };
+    const proceed = summary.getByRole("button", { name: "Continue to checkout" });
+    await checkWidths(page, "order-summary", "regular");
+    for (const code of ["NOT-A-CODE", disabled]) {
+      await apply(code);
+      await expect(summary.getByRole("alert")).toContainText("invalid");
+      await expect(proceed).toBeDisabled();
+    }
+    await checkWidths(page, "order-summary", "invalid");
+    await apply(cost.toLowerCase());
+    await expect(summary).toContainText("−$20.25");
+    await expect(summary).toContainText("$18.75");
+    await checkWidths(page, "order-summary", "discount");
+    const [user] = await sql<{ id: string }>('select id from "user" where email=$1', [email]);
+    const parent = { id: user!.id, role: "user", name: "Parent", email, activeFamilyId: null };
+    await withCore(({ listCoupons, disableCoupon, createCoupon }) =>
+      Effect.gen(function* () {
+        expect(yield* Effect.flip(listCoupons(parent))).toMatchObject({ _tag: "Forbidden" });
+        expect(yield* Effect.flip(disableCoupon(parent, gift))).toMatchObject({ _tag: "Forbidden" });
+        expect(yield* Effect.flip(createCoupon(parent, { code: "NEW-CODE", priceCents: 0, maxUses: 1 }))).toMatchObject(
+          { _tag: "Forbidden" },
+        );
+      }),
+    );
+    const request = {
+      bookId: first,
+      format: "paperback",
+      shippingSpeed: "standard",
+      code: cost,
+      expectedTotal: 0,
+    } as const;
+    expect(await withCore(({ orderBook }) => orderBook(user!.id, request).pipe(Effect.flip))).toMatchObject({
+      _tag: "InvalidInput",
+    });
+    await proceed.click();
+    const pay = page.getByRole("button", { name: "Pay $18.75" });
+    await expect(pay).toBeVisible();
+    const session = page.url();
+    await page.goto(`/books/${first}`);
+    await apply(cost);
+    await proceed.click();
+    await expect(page).toHaveURL(session);
+    await pay.click();
+    await expect(page.getByTestId("book-step").first()).toContainText("Read your book", { timeout: 90000 });
+    const second = await startBook(page, "Alex", "Sky");
+    await addPhotos(page, "Alex", "Sky", false);
+    await apply(cost);
+    await expect(summary.getByRole("alert")).toContainText("invalid");
+    await apply(gift);
+    await expect(summary).toContainText("No payment needed");
+    await summary.getByRole("button", { name: "Remove" }).click();
+    await expect(summary.getByText("$39.00", { exact: true })).toBeVisible();
+    await apply(gift);
+    await expect(summary.getByText("$0.00", { exact: true })).toBeVisible();
+    await checkWidths(page, "order-summary", "gift");
+    await proceed.click();
+    await page.getByRole("button", { name: "Pay $0.00" }).click();
+    await expect(page.getByTestId("book-step").first()).toContainText("Read your book", { timeout: 90000 });
+    expect(
+      await sql(
+        "select status,price_cents,coupon_code,shipping_speed,checkout_attempt from book_order where book_id in ($1,$2) order by price_cents",
+        [first, second],
+      ),
+    ).toEqual([
+      { status: "paid", price_cents: 0, coupon_code: gift, shipping_speed: "standard", checkout_attempt: 1 },
+      { status: "paid", price_cents: 1875, coupon_code: cost, shipping_speed: "standard", checkout_attempt: 1 },
+    ]);
+    await page.getByRole("button", { name: "Approve and send for review" }).click({ timeout: 60000 });
+    await expect(page.getByTestId("book-step")).toContainText("With our team");
+    expect(await sql("select id from print_order where book_id=$1", [second])).toEqual([]);
+    await admin.page.goto(`/review/${second}`);
+    await expect(admin.page.getByRole("button", { name: "Refuse the book" })).toBeVisible();
+    await admin.page.getByRole("button", { name: "Approve for print" }).click();
+    await expect(admin.page.getByTestId("review-status")).toContainText("approved");
+    await expect
+      .poll(() => sql("select status from print_order where book_id=$1", [second]), { timeout: 30000 })
+      .toEqual([{ status: "held" }]);
+  } finally {
+    await context.close();
+    await admin.context.close();
+  }
+});
+
+test("only one checkout holds a coupon; expiry releases it and settlement verifies the zero total", async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(150_000);
+  const code = `LAST-${unique().toUpperCase()}`;
+  const books: { bookId: string; userId: string }[] = [];
+  for (const child of ["Max", "Sky"]) {
+    const email = `${code.toLowerCase()}-${child.toLowerCase()}@lifestory.dev`;
+    const { page, context } = await signedIn(browser, email, "/");
+    try {
+      const bookId = await startBook(page, child, "Lou");
+      await addPhotos(page, child, "Lou", false);
+      const [user] = await sql<{ id: string }>('select id from "user" where email=$1', [email]);
+      books.push({ bookId, userId: user!.id });
+    } finally {
+      await context.close();
+    }
+  }
+  await sql("insert into coupon(code,price_cents,max_uses) values ($1,0,1)", [code]);
+  const env = emulatorEnv(emulatorPort(Number(new URL(baseURL!).port)));
+  await withCore(({ Payments, makeStripeCheckout, orderBook, settleCheckout }) =>
+    Effect.gen(function* () {
+      const checkout = makeStripeCheckout({
+        secretKey: env.STRIPE_SECRET_KEY,
+        webhookSecret: env.STRIPE_WEBHOOK_SECRET,
+        apiUrl: env.STRIPE_API_URL,
+        priceIds: { paperback: env.STRIPE_PRICE_PAPERBACK, hardcover: env.STRIPE_PRICE_HARDCOVER },
+      });
+      const open = ({ bookId, userId }: (typeof books)[number]) =>
+        orderBook(userId, { bookId, format: "paperback", shippingSpeed: "standard", code, expectedTotal: 0 }).pipe(
+          Effect.provideService(Payments, { checkout }),
+        );
+      const results = yield* Effect.all(
+        books.map((id) => Effect.option(open(id))),
+        { concurrency: 2 },
+      );
+      const winners = results.filter((r) => r._tag === "Some");
+      expect(winners).toHaveLength(1);
+      const previous = new URL(winners[0]!.value.checkoutUrl!).pathname.split("/").pop()!;
+      yield* checkout.expire(previous);
+      const expire = settleCheckout(previous).pipe(Effect.provideService(Payments, { checkout }));
+      yield* expire;
+      const other = books[results.findIndex((r) => r._tag === "None")]!;
+      const retry = yield* open(other);
+      yield* expire;
+      const id = new URL(retry.checkoutUrl!).pathname.split("/").pop()!;
+      const session = yield* checkout.retrieve(id);
+      // Stripe's completed free session differs from the emulator: no_payment_required rather than paid.
+      const settle = (changes: Partial<CheckoutSession>) =>
+        settleCheckout(id).pipe(
+          Effect.provideService(Payments, {
+            checkout: {
+              ...checkout,
+              retrieve: () =>
+                Effect.succeed({ ...session, status: "complete" as const, noPaymentRequired: true, ...changes }),
+            },
+          }),
+        );
+      for (const invalid of [
+        { amountCents: 1 },
+        { amountCents: null },
+        { currency: "EUR" },
+        { id: previous },
+        { noPaymentRequired: false },
+        { shippingCents: 1 },
+      ])
+        expect(yield* settle(invalid)).toEqual({ paid: false });
+      expect(yield* settle({})).toEqual({ paid: true });
+      expect(yield* settle({})).toEqual({ paid: true });
+    }),
+  );
+  expect(await sql("select used from coupon where code=$1", [code])).toEqual([{ used: 1 }]);
+});
 
 test("Home and Our books resume each draft separately from orders, only for editors", async ({ browser }) => {
   test.setTimeout(120_000);

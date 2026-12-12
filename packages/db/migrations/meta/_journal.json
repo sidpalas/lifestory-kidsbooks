@@ -239,6 +239,20 @@
       "when": 1797045920266,
       "tag": "0033_review_send_back",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797085995656,
+      "tag": "0034_coupons",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797086520732,
+      "tag": "0035_coupon_uses",
+      "breakpoints": true
     }
   ]
 }

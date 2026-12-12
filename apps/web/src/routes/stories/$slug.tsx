@@ -153,7 +153,7 @@ function StoryPreview() {
                             {formatPrice(option)}
                           </p>
                         ))}
-                        <p className="text-muted-foreground">{shippingNote(offer.fasterShipping)}</p>
+                        <p className="text-muted-foreground">{shippingNote(offer.fasterShippingCents)}</p>
                       </div>
                       <ol className="list-decimal space-y-2 pl-5 marker:font-semibold">
                         <li>

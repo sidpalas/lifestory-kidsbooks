@@ -7,6 +7,10 @@ import {
   drawSheet,
   listReviewQueue,
   orderBook,
+  quoteCoupon,
+  listCoupons,
+  createCoupon,
+  disableCoupon,
   recordConsent,
   requestPageChange,
   reviewBook,
@@ -18,6 +22,9 @@ import {
 import {
   BookFlow,
   BookFormat,
+  Coupon,
+  CouponInput,
+  ShippingSpeed,
   CastMember,
   Forbidden,
   InvalidInput,
@@ -73,18 +80,43 @@ export const drawSheetFn = createServerFn({ method: "POST" })
   )
   .handler(({ data }) => respond((user) => drawSheet(user.id, data)));
 
+export const CouponsResult = ResultSchema(Schema.Array(Coupon), Failures);
+export const listCouponsFn = createServerFn({ method: "GET" }).handler(() =>
+  runEffect(CouponsResult, currentUser.pipe(Effect.flatMap(listCoupons))),
+);
+export const createCouponFn = createServerFn({ method: "POST" })
+  .validator(Schema.toStandardSchemaV1(CouponInput))
+  .handler(({ data }) => respond((user) => createCoupon(user, data)));
+export const disableCouponFn = createServerFn({ method: "POST" })
+  .validator(Schema.toStandardSchemaV1(Schema.Struct({ code: Schema.String })))
+  .handler(({ data }) => respond((user) => disableCoupon(user, data.code)));
+
+export const QuoteResult = ResultSchema(Schema.Struct({ code: Schema.String, priceCents: Schema.Int }), Failures);
+export const quoteCouponFn = createServerFn({ method: "POST" })
+  .validator(
+    Schema.toStandardSchemaV1(Schema.Struct({ bookId: Schema.String, format: BookFormat, code: Schema.String })),
+  )
+  .handler(({ data }) =>
+    runEffect(QuoteResult, currentUser.pipe(Effect.flatMap((user) => quoteCoupon(user.id, data)))),
+  );
+
 /** "Continue to checkout": `checkoutUrl` is where to pay (D64); null once the book is ordered. */
 export const OrderBookResult = ResultSchema(Schema.Struct({ checkoutUrl: Schema.NullOr(Schema.String) }), Failures);
 
 export const orderBookFn = createServerFn({ method: "POST" })
   .validator(
-    Schema.toStandardSchemaV1(Schema.Struct({ bookId: Schema.String, format: Schema.optionalKey(BookFormat) })),
+    Schema.toStandardSchemaV1(
+      Schema.Struct({
+        bookId: Schema.String,
+        format: BookFormat,
+        code: Schema.NullOr(Schema.String),
+        shippingSpeed: ShippingSpeed,
+        expectedTotal: Schema.Int,
+      }),
+    ),
   )
   .handler(({ data }) =>
-    runEffect(
-      OrderBookResult,
-      currentUser.pipe(Effect.flatMap((user) => orderBook(user.id, data.bookId, data.format))),
-    ),
+    runEffect(OrderBookResult, currentUser.pipe(Effect.flatMap((user) => orderBook(user.id, data)))),
   );
 
 /**

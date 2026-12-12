@@ -17,6 +17,7 @@ export const PRINT_START_GRACE_MS = 60 * 60 * 1000;
 export interface StageFacts {
   readonly bookStatus: string;
   readonly orderStatus: string;
+  readonly free?: boolean;
   readonly proofApproved: boolean;
   readonly reviewedAt: Date | null;
   readonly print: {
@@ -56,7 +57,7 @@ export const bookStage = (facts: StageFacts, now: Date): Stage => {
         "refused",
         facts.orderStatus === "refunded" ? "Refused and refunded" : "Refused; the family has our reasons",
         null,
-        paid ? "Paid for but refused and not refunded: refund it in Stripe's dashboard" : null,
+        paid && !facts.free ? "Paid for but refused and not refunded: refund it in Stripe's dashboard" : null,
       );
   }
   // Approved: the printing gates (print.submit's) in the order it checks them.
@@ -156,6 +157,7 @@ export const listOrderedBooks = Effect.fn("bookOrders.list")(function* (operator
       const facts: StageFacts = {
         bookStatus: book.status,
         orderStatus: order.status,
+        free: order.priceCents === 0,
         proofApproved: approvedAt !== null,
         reviewedAt: book.reviewedAt,
         print: print && { status: print.status, message: print.message, canResend: yield* canResend(print) },

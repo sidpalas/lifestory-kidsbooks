@@ -2,13 +2,14 @@
 // its test mode, or Vercel's emulator locally and in the e2e specs (`STRIPE_API_URL`). Printing is not here: it reads `book_order` once the order is paid
 // and the book approved (printing.ts).
 import { schema } from "@lifestory/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { Config, Context, Effect, Layer, Redacted } from "effect";
 import { Stripe } from "stripe";
 
 import { Auth } from "./auth.ts";
 import { syncBookPeople } from "./books.ts";
 import { type BookFormat, bookFormats, type ShippingSpeed } from "./contracts.ts";
+import { availableCoupon } from "./coupons.ts";
 import { Database } from "./database.ts";
 import { InvalidInput } from "./errors.ts";
 import { Jobs } from "./jobs.ts";
@@ -36,6 +37,9 @@ export interface CheckoutSession {
   readonly status: "open" | "complete" | "expired";
   /** Money has moved: Checkout says `paid`. A completed session with a delayed method stays unpaid until it clears. */
   readonly paid: boolean;
+  readonly noPaymentRequired: boolean;
+  readonly currency: string | null;
+  readonly shippingCents: number;
   /** The `book_order` this session pays for, and the format it was opened for, from its metadata. */
   readonly orderId: string | null;
   readonly format: BookFormat;
@@ -56,14 +60,15 @@ export interface OrderPrice {
 
 /** What a payment provider does for an order. One implementation: Stripe, live, test mode or the emulator. */
 export interface Checkout {
-  readonly fasterShipping: boolean;
+  readonly fasterShippingCents: Effect.Effect<number | null>;
   /** Each format's price, read from the provider (and kept) so the order snapshots what the parent is charged. */
   readonly prices: Effect.Effect<ReadonlyArray<OrderPrice>>;
   readonly create: (input: {
     readonly format: BookFormat;
     readonly orderId: string;
     readonly bookId: string;
-    readonly title: string;
+    readonly discountedCents: number | null;
+    readonly shippingSpeed: ShippingSpeed;
     readonly email: string;
     readonly successUrl: string;
     readonly cancelUrl: string;
@@ -83,10 +88,14 @@ export class Payments extends Context.Service<Payments, { readonly checkout: Che
   "@lifestory/core/Payments",
 ) {}
 
-/** Events that can make a session paid; each one re-reads the session. */
-const SETTLING_EVENTS = new Set(["checkout.session.completed", "checkout.session.async_payment_succeeded"]);
+/** Re-read the session before settling an order or releasing a coupon reservation. */
+const SETTLING_EVENTS = new Set([
+  "checkout.session.completed",
+  "checkout.session.async_payment_succeeded",
+  "checkout.session.expired",
+]);
 
-const toSession = (session: Stripe.Checkout.Session, fasterRate: string | null): CheckoutSession => {
+const toSession = (session: Stripe.Checkout.Session, fasterRate: string | null, emulator: boolean): CheckoutSession => {
   const rate = session.shipping_cost?.shipping_rate;
   const rateId = typeof rate === "string" ? rate : (rate?.id ?? null);
   const shipping = session.collected_information?.shipping_details ?? null;
@@ -96,13 +105,17 @@ const toSession = (session: Stripe.Checkout.Session, fasterRate: string | null):
     url: session.url ?? null,
     status: (session.status ?? "open") as CheckoutSession["status"],
     paid: session.payment_status === "paid",
+    noPaymentRequired: session.payment_status === "no_payment_required",
+    shippingCents: session.shipping_cost?.amount_total ?? 0,
+    currency: session.currency?.toUpperCase() ?? (emulator ? "USD" : null),
     orderId: session.metadata?.orderId ?? null,
     format: session.metadata?.format === "hardcover" ? "hardcover" : "paperback",
     paymentIntentId:
       typeof session.payment_intent === "string" ? session.payment_intent : (session.payment_intent?.id ?? null),
     email: details?.email ?? null,
     shippingSpeed: fasterRate !== null && rateId === fasterRate ? "faster" : "standard",
-    amountCents: session.amount_total ?? null,
+    // Vercel's emulator omits both amount_total and currency on retrieval.
+    amountCents: session.amount_total ?? (emulator ? Number(session.metadata?.emulatorCents) : null),
     shipping: shipping
       ? {
           name: shipping.name ?? null,
@@ -146,40 +159,87 @@ export const makeStripeCheckout = (options: {
       : {}),
   });
   const fasterRate = options.shippingRates?.faster ?? null;
+  const emulator =
+    api !== null &&
+    api.protocol === "http:" &&
+    ["localhost", "127.0.0.1"].includes(api.hostname) &&
+    options.secretKey.startsWith("sk_test_");
+  const convert = (session: Stripe.Checkout.Session) => toSession(session, fasterRate, emulator);
+  let cachedRate: number | null = null;
+  const fasterShippingCents = Effect.promise(async () => {
+    if (!options.shippingRates) return null;
+    if (cachedRate !== null) return cachedRate;
+    const [standard, faster] = await Promise.all(
+      [options.shippingRates.standard, options.shippingRates.faster].map((id) => stripe.shippingRates.retrieve(id)),
+    );
+    if (
+      standard?.fixed_amount?.amount !== 0 ||
+      standard.fixed_amount.currency !== "usd" ||
+      !faster?.fixed_amount ||
+      faster.fixed_amount.currency !== "usd" ||
+      faster.fixed_amount.amount <= 0
+    )
+      throw new Error("Expected included standard and paid faster USD shipping");
+    cachedRate = faster.fixed_amount.amount;
+    return cachedRate;
+  });
   // Prices are read once per process: the book page shows them on every refresh. A changed price needs a restart.
   let prices: Promise<ReadonlyArray<OrderPrice>> | null = null;
   const readPrices = () =>
     Promise.all(
       bookFormats.map(async (format) => {
         const price = await stripe.prices.retrieve(options.priceIds[format]);
-        return { format, priceCents: price.unit_amount ?? 0, currency: price.currency.toUpperCase() };
+        if (!price.unit_amount || price.currency !== "usd") throw new Error("Expected a positive USD book price");
+        return { format, priceCents: price.unit_amount, currency: price.currency.toUpperCase() };
       }),
     ).catch((error: unknown) => {
       prices = null;
       throw error;
     });
   return {
-    fasterShipping: fasterRate !== null,
+    fasterShippingCents,
     prices: Effect.promise(() => (prices ??= readPrices())),
     create: (input) =>
-      Effect.promise(() =>
-        stripe.checkout.sessions.create(
+      Effect.promise(async () => {
+        const price = options.priceIds[input.format];
+        let item: Stripe.Checkout.SessionCreateParams.LineItem = { price, quantity: 1 };
+        const metadata: Record<string, string> = { orderId: input.orderId, bookId: input.bookId, format: input.format };
+        if (emulator) {
+          // The emulator only accepts a Price ID, not inline price_data.
+          const base = await stripe.prices.retrieve(price);
+          metadata.emulatorCents = String(input.discountedCents ?? base.unit_amount);
+          if (input.discountedCents !== null) {
+            const reduced = await stripe.prices.create({
+              product: typeof base.product === "string" ? base.product : base.product.id,
+              currency: "usd",
+              unit_amount: input.discountedCents,
+            });
+            item = { price: reduced.id, quantity: 1 };
+          }
+        } else if (input.discountedCents !== null) {
+          item = {
+            quantity: 1,
+            price_data: {
+              currency: "usd",
+              unit_amount: input.discountedCents,
+              product_data: { name: `Personalized picture book, ${input.format}` },
+            },
+          };
+        }
+        return stripe.checkout.sessions.create(
           {
             mode: "payment",
-            line_items: [{ price: options.priceIds[input.format], quantity: 1 }],
+            line_items: [item],
             customer_email: input.email,
             client_reference_id: input.orderId,
-            metadata: { orderId: input.orderId, bookId: input.bookId, format: input.format },
+            metadata,
             payment_intent_data: { metadata: { orderId: input.orderId, bookId: input.bookId } },
             // The printer needs an address and a phone on every shipment; the price includes US standard shipping, and
             // faster shipping costs extra (D64).
             shipping_address_collection: { allowed_countries: ["US"] },
             ...(options.shippingRates
               ? {
-                  shipping_options: [
-                    { shipping_rate: options.shippingRates.standard },
-                    { shipping_rate: options.shippingRates.faster },
-                  ],
+                  shipping_options: [{ shipping_rate: options.shippingRates[input.shippingSpeed] }],
                 }
               : {}),
             phone_number_collection: { enabled: true },
@@ -189,12 +249,10 @@ export const makeStripeCheckout = (options: {
             cancel_url: input.cancelUrl,
           },
           { idempotencyKey: input.idempotencyKey },
-        ),
-      ).pipe(Effect.map((session) => toSession(session, fasterRate))),
+        );
+      }).pipe(Effect.map(convert)),
     retrieve: (sessionId) =>
-      Effect.promise(() => stripe.checkout.sessions.retrieve(sessionId)).pipe(
-        Effect.map((session) => toSession(session, fasterRate)),
-      ),
+      Effect.promise(() => stripe.checkout.sessions.retrieve(sessionId)).pipe(Effect.map(convert)),
     expire: (sessionId) =>
       Effect.promise(() => stripe.checkout.sessions.expire(sessionId).then(() => undefined)).pipe(
         // Expiring a session that just completed or expired fails; either way it can't be paid any more.
@@ -272,6 +330,21 @@ export const LiveTogether = Layer.effectDiscard(
   }),
 );
 
+const unavailableCoupon = () =>
+  new InvalidInput({ message: "That coupon is invalid or no longer available. Check the code or remove it." });
+
+export const couponPrice = Effect.fn("payments.couponPrice")(function* (
+  bookId: string,
+  code: string,
+  format: BookFormat,
+) {
+  const { checkout } = yield* Payments;
+  const price = (yield* checkout.prices).find((p) => p.format === format)!;
+  const coupon = yield* Database.query((db) => availableCoupon(db, code.trim().toUpperCase(), bookId, false));
+  if (!coupon || coupon.priceCents >= price.priceCents) return yield* unavailableCoupon();
+  return { code: coupon.code, priceCents: coupon.priceCents };
+});
+
 /**
  * Opens (or reopens) Checkout for a draft's order (D64) and answers its URL, or null when nothing is left to pay.
  * The first click makes the order row, `awaiting_payment`; the book stays a draft until the payment settles. An order
@@ -280,9 +353,24 @@ export const LiveTogether = Layer.effectDiscard(
  */
 export const startCheckout = Effect.fn("payments.startCheckout")(function* (
   checkout: Checkout,
-  input: { readonly userId: string; readonly bookId: string; readonly title: string; readonly format: BookFormat },
+  input: {
+    readonly userId: string;
+    readonly bookId: string;
+    readonly format: BookFormat;
+    readonly shippingSpeed: ShippingSpeed;
+    readonly code: string | null;
+    readonly expectedTotal: number;
+  },
 ) {
   const price = (yield* checkout.prices).find((candidate) => candidate.format === input.format)!;
+  const coupon = input.code === null ? null : yield* couponPrice(input.bookId, input.code, input.format);
+  const couponCode = coupon?.code ?? null;
+  const shippingCents = input.shippingSpeed === "standard" ? 0 : yield* checkout.fasterShippingCents;
+  if (shippingCents === null || (coupon?.priceCents === 0 && shippingCents !== 0))
+    return yield* new InvalidInput({ message: "Choose standard shipping for this order." });
+  const priceCents = (coupon?.priceCents ?? price.priceCents) + shippingCents;
+  if (priceCents !== input.expectedTotal)
+    return yield* new InvalidInput({ message: "The total changed. Reload your book and check the price again." });
   const order = yield* Database.query(async (db) => {
     await db
       .insert(schema.bookOrder)
@@ -298,22 +386,24 @@ export const startCheckout = Effect.fn("payments.startCheckout")(function* (
     return row!;
   });
   if (order.status !== "awaiting_payment") return null;
-  const reuse = (sessionId: string) =>
-    Effect.gen(function* () {
-      const session = yield* checkout.retrieve(sessionId);
-      // The parent changed format: close that session (a payment racing this is refunded as a duplicate) and open one.
-      if (session.status === "open" && session.format !== input.format) {
-        yield* checkout.expire(session.id);
-        return undefined;
-      }
-      if (session.status === "open") return session.url;
-      // Paid while we weren't looking (the webhook may be late): settle it now.
-      if (session.status === "complete") yield* settleCheckout(session.id);
-      return session.status === "complete" ? null : undefined;
-    });
+  const matches = (row: typeof order) =>
+    row.format === input.format &&
+    row.couponCode === couponCode &&
+    row.shippingSpeed === input.shippingSpeed &&
+    row.priceCents === priceCents;
   if (order.checkoutSessionId) {
-    const url = yield* reuse(order.checkoutSessionId);
-    if (url !== undefined) return url;
+    let previous = yield* checkout.retrieve(order.checkoutSessionId);
+    if (previous.status === "open") {
+      if (matches(order)) return previous.url;
+      yield* checkout.expire(previous.id);
+      previous = yield* checkout.retrieve(previous.id);
+      if (previous.status === "open")
+        return yield* new InvalidInput({ message: "Couldn't close your previous checkout. Try again." });
+    }
+    if (previous.status === "complete") {
+      yield* settleCheckout(previous.id);
+      return null;
+    }
   }
   const [payer] = yield* Database.query((db) =>
     db.select({ email: schema.user.email }).from(schema.user).where(eq(schema.user.id, input.userId)),
@@ -324,24 +414,45 @@ export const startCheckout = Effect.fn("payments.startCheckout")(function* (
     format: input.format,
     orderId: order.id,
     bookId: input.bookId,
-    title: input.title,
+    discountedCents: coupon?.priceCents ?? null,
+    shippingSpeed: input.shippingSpeed,
     email: payer!.email,
     successUrl: `${bookUrl}?checkout={CHECKOUT_SESSION_ID}`,
     cancelUrl: bookUrl,
-    idempotencyKey: `checkout:${order.id}:${attempt}`,
+    idempotencyKey: `checkout:${order.id}:${attempt}:${input.format}:${input.shippingSpeed}:${priceCents}`,
   });
-  const [stored] = yield* Database.query((db) =>
-    db
-      .update(schema.bookOrder)
-      .set({ checkoutSessionId: session.id, checkoutAttempt: attempt, placedBy: input.userId, ...price })
-      .where(
-        and(
-          eq(schema.bookOrder.id, order.id),
-          eq(schema.bookOrder.status, "awaiting_payment"),
-          eq(schema.bookOrder.checkoutAttempt, order.checkoutAttempt),
-        ),
-      )
-      .returning({ id: schema.bookOrder.id }),
+  const stored = yield* Database.query((db) =>
+    db.transaction(async (tx) => {
+      // Lock in settlement order (order, then coupon). No Stripe calls under either lock.
+      const [current] = await tx.select().from(schema.bookOrder).where(eq(schema.bookOrder.id, order.id)).for("update");
+      if (current?.status !== "awaiting_payment" || current.checkoutAttempt !== order.checkoutAttempt) return false;
+      const available = !couponCode || !!(await availableCoupon(tx, couponCode, input.bookId, true));
+      await tx
+        .update(schema.bookOrder)
+        .set(
+          available
+            ? {
+                checkoutSessionId: session.id,
+                checkoutAttempt: attempt,
+                placedBy: input.userId,
+                ...price,
+                priceCents,
+                shippingCents,
+                shippingSpeed: input.shippingSpeed,
+                couponCode,
+              }
+            : {
+                ...price,
+                checkoutAttempt: attempt,
+                checkoutSessionId: null,
+                couponCode: null,
+                shippingSpeed: null,
+                shippingCents: null,
+              },
+        )
+        .where(eq(schema.bookOrder.id, order.id));
+      return available;
+    }),
   );
   if (stored) return session.url;
   // Another request opened the attempt first: keep its session and close ours unless it's the same one.
@@ -349,8 +460,11 @@ export const startCheckout = Effect.fn("payments.startCheckout")(function* (
     db.select().from(schema.bookOrder).where(eq(schema.bookOrder.id, order.id)),
   );
   if (winner?.checkoutSessionId !== session.id) yield* checkout.expire(session.id);
-  if (!winner?.checkoutSessionId || winner.status !== "awaiting_payment") return null;
-  return (yield* reuse(winner.checkoutSessionId)) ?? null;
+  if (!winner || winner.status !== "awaiting_payment") return null;
+  if (!winner.checkoutSessionId) return yield* unavailableCoupon();
+  if (!matches(winner))
+    return yield* new InvalidInput({ message: "Another checkout opened. Check your order and try again." });
+  return (yield* checkout.retrieve(winner.checkoutSessionId)).url;
 });
 
 /**
@@ -362,13 +476,47 @@ export const startCheckout = Effect.fn("payments.startCheckout")(function* (
 export const settleCheckout = Effect.fn("payments.settle")(function* (sessionId: string) {
   const { checkout } = yield* Payments;
   const session = yield* checkout.retrieve(sessionId);
-  if (!session.paid || !session.orderId) return { paid: false };
+  if (session.status === "expired") {
+    yield* Database.query((db) =>
+      db
+        .update(schema.bookOrder)
+        .set({ couponCode: null, checkoutSessionId: null })
+        .where(
+          and(
+            eq(schema.bookOrder.checkoutSessionId, session.id),
+            eq(schema.bookOrder.status, "awaiting_payment"),
+            isNotNull(schema.bookOrder.couponCode),
+          ),
+        ),
+    );
+  }
+  if (session.status !== "complete" || (!session.paid && !session.noPaymentRequired) || !session.orderId)
+    return { paid: false };
   const orderId = session.orderId;
   const outcome = yield* Database.query((db) =>
     db.transaction(async (tx) => {
       const [order] = await tx.select().from(schema.bookOrder).where(eq(schema.bookOrder.id, orderId)).for("update");
       if (!order) return { kind: "orphan" as const };
       if (order.status === "awaiting_payment") {
+        // Sessions already open at migration let Stripe choose shipping. New sessions pin it before redirect.
+        const legacy = order.shippingCents === null && order.couponCode === null;
+        const total = legacy ? order.priceCents + session.shippingCents : order.priceCents;
+        if (
+          session.id !== order.checkoutSessionId ||
+          session.format !== order.format ||
+          session.amountCents !== total ||
+          session.currency !== order.currency ||
+          (!legacy &&
+            (session.shippingSpeed !== order.shippingSpeed || session.shippingCents !== order.shippingCents)) ||
+          (total === 0 ? !order.couponCode || session.shippingSpeed !== "standard" : !session.paid)
+        )
+          return { kind: "mismatch" as const };
+        if (order.couponCode) {
+          await tx
+            .update(schema.coupon)
+            .set({ used: sql`${schema.coupon.used} + 1` })
+            .where(eq(schema.coupon.code, order.couponCode));
+        }
         const now = new Date();
         await tx
           .update(schema.bookOrder)
@@ -377,7 +525,8 @@ export const settleCheckout = Effect.fn("payments.settle")(function* (sessionId:
             paidAt: now,
             format: session.format,
             shippingSpeed: session.shippingSpeed,
-            ...(session.amountCents !== null ? { priceCents: session.amountCents } : {}),
+            priceCents: total,
+            shippingCents: session.shippingCents,
             checkoutSessionId: session.id,
             paymentIntentId: session.paymentIntentId,
             payerEmail: session.email,

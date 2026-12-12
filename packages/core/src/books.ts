@@ -624,7 +624,7 @@ export const bookOffer = Effect.fn("books.offer")(function* (manifest: StoryMani
   const printable = printableFormats(manifest);
   return {
     formats: printable.length ? (yield* checkout.prices).filter((price) => printable.includes(price.format)) : [],
-    fasterShipping: checkout.fasterShipping,
+    fasterShippingCents: yield* checkout.fasterShippingCents,
   };
 });
 

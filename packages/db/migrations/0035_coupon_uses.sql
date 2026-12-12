@@ -1,0 +1,1 @@
+ALTER TABLE "coupon" ADD COLUMN "used" integer DEFAULT 0 NOT NULL;

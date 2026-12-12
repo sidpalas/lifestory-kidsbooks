@@ -429,13 +429,17 @@ const requireOperator = (user: Pick<SessionUser, "role">) =>
 export const printView = Effect.fn("printing.view")(function* (operator: SessionUser, bookId: string) {
   yield* requireOperator(operator);
   const [order] = yield* Database.query((db) =>
-    db.select({ status: schema.bookOrder.status }).from(schema.bookOrder).where(eq(schema.bookOrder.bookId, bookId)),
+    db
+      .select({ status: schema.bookOrder.status, priceCents: schema.bookOrder.priceCents })
+      .from(schema.bookOrder)
+      .where(eq(schema.bookOrder.bookId, bookId)),
   );
   const [print] = yield* Database.query((db) =>
     db.select().from(schema.printOrder).where(eq(schema.printOrder.bookId, bookId)),
   );
   return {
     orderStatus: order?.status ?? null,
+    free: order?.priceCents === 0,
     printOrder: print
       ? {
           status: print.status,

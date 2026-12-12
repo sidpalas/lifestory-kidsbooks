@@ -211,6 +211,16 @@ export const bookPageArt = pgTable(
   (t) => [primaryKey({ columns: [t.bookId, t.pageId, t.version, t.figure] })],
 );
 
+export const coupon = pgTable("coupon", {
+  code: text("code").primaryKey(),
+  priceCents: integer("price_cents").notNull(),
+  maxUses: integer("max_uses").notNull(),
+  /** Settled uses survive a family deleting its book (which cascades to the order). */
+  used: integer("used").notNull().default(0),
+  disabled: boolean("disabled").notNull().default(false),
+  ...timestamps,
+});
+
 /**
  * "Make my book" (D57): the order, with the price as shown. With Stripe (D64) `awaiting_payment` while Checkout is open,
  * then `paid`; `placed` only on orders from before payment, settled by hand. Print states
@@ -223,7 +233,9 @@ export const bookOrder = pgTable("book_order", {
     .unique()
     .references(() => book.id, { onDelete: "cascade" }),
   placedBy: text("placed_by").references(() => user.id, { onDelete: "set null" }),
-  /** The book's price when ordered; once paid through Checkout, what was charged, faster shipping included. */
+  /** Total including the selected shipping. A coupon use is reserved here until Checkout expires or settles. */
+  couponCode: text("coupon_code").references(() => coupon.code),
+  shippingCents: integer("shipping_cents"),
   priceCents: integer("price_cents").notNull(),
   currency: text("currency").notNull(),
   status: text("status").notNull().default("placed"),
