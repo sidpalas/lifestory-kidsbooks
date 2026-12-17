@@ -24,7 +24,8 @@ const sharp = createRequire(new URL("../../../packages/core/x.js", import.meta.u
 ) as typeof import("sharp");
 const [storyDir, sheetPath, out, ...only] = process.argv.slice(2);
 if (!storyDir || !sheetPath || !out) throw new Error("usage: stock.ts <story dir> <stock sheet> <out dir> [pNN ...]");
-const MODEL = "gpt-image-2.5-sunburst"; // the production default (OPENAI_PHOTO_MODEL)
+// The production default (OPENAI_PHOTO_MODEL, D56). The committed stock figures were drawn with `gpt-image-2.5-sunburst`.
+const MODEL = "gpt-image-2.6-sunburst";
 const manifest = JSON.parse(readFileSync(join(storyDir, "manifest.json"), "utf8")) as StoryManifest;
 mkdirSync(join(out, "raw"), { recursive: true });
 mkdirSync(join(out, "pages"), { recursive: true });
