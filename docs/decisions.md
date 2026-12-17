@@ -182,7 +182,7 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
 
 ### D5. Image generation: FLUX 3 Image Klein on Modal — Decided
 
-- **Superseded by D56 (Sid, 2026-11-24):** Klein on Modal, its function and its webhook are removed with the parts system; image generation is OpenAI `gpt-image-2.5-sunburst` under ZDR.
+- **Superseded by D56 (Sid, 2026-11-24):** Klein on Modal, its function and its webhook are removed with the parts system; image generation is OpenAI `gpt-image-2.5-sunburst` under ZDR (`gpt-image-2.6-sunburst` since 2026-12-17).
 - **Why:** brief. Checked 2026-11-18: released 2026-10-15, 5.6B parameters, open weights, image editing and
   multi-reference generation with up to 10 references, bounding boxes for placement (useful for character slots).
 - **License:** FLUX Kommunity License. Non-commercial use, plus commercial output for organizations under
@@ -325,9 +325,14 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   of changes, where any new photo reset every sheet. "Make my book" places the order (D57).
 - **Generation (plan: the "Photo-to-hero approach summary" and "Photo books: plan and UX" artifacts, threads
   T-8b52103b-ac29-4045-8048-12ef3cf41c6f and T-01a1fb83-7824-71fa-8625-bfe2dcc7ccda):**
-  - **Model:** OpenAI `gpt-image-2.5-sunburst` through `/v1/images/edits` with several images, quality medium,
-    1536×1024 or 1024×1536. It is the newest image model OpenAI lists as eligible for zero data retention;
-    2.6 is not. The model ID is configuration (`OPENAI_PHOTO_MODEL`), since `gpt-image-2` shuts down on 2027-02-10.
+  - **Model — Decided (Sid, 2026-12-17):** OpenAI `gpt-image-2.6-sunburst` through `/v1/images/edits` with several
+    images, quality medium, 1536×1024 or 1024×1536. OpenAI's data controls guide (`/v1/images`) covers only
+    `gpt-image-2.6-sunburst` and `gpt-image-2.6-flare` under zero data retention for `/v1/images/edits`;
+    `gpt-image-2.5-sunburst`, the model until then, is covered only for `/v1/images/generations`, and every drawing
+    here is an edit. Same price as 2.5. Sid chose to switch without measuring 2.6 Sunburst on the test set first
+    (Sid, 2026-12-17), and to judge it on the next real books instead. The model ID is configuration
+    (`OPENAI_PHOTO_MODEL`, which production doesn't set), since OpenAI retires models (`gpt-image-2` shuts down on
+    2027-02-10).
   - **Character sheet**, once per role per book, from the photo and the story's style reference: the person at the
     age the parent chose for them (one the role accepts), front, three-quarter and back views, in the slot's stock outfit, with the confirmed look in words. The book
     owns it, because it carries that story's style.
@@ -379,7 +384,8 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   and strips metadata; there is no minimum image size (the spike's best photos were 636–866 px). The server runs:
   - `omni-moderation-latest` with per-category thresholds, not `flagged` (which fired on a pool-table photo at
     violence 0.40): refuse at `sexual` ≥ 0.3, or `violence` or `self-harm` ≥ 0.8, and delete the photo at once.
-  - `gpt-5.4-mini` (`OPENAI_CHECK_MODEL`) through `/v1/responses` with a strict JSON schema: `prominentFaces` and
+  - `gpt-5.4-mini` (`OPENAI_CHECK_MODEL`) through `/v1/responses` with `store: false` (Sid, 2026-12-17; otherwise
+    OpenAI keeps each response as application state for 30 days) and a strict JSON schema: `prominentFaces` and
     `backgroundFaces` counted apart, main face visible and its size, sharpness, lighting, occlusions, apparent age
     bucket, hair from the chip vocabulary (which gains strawberry blond and auburn), facial hair, issues and a tip.
     The prompt says not to identify the person. Spike: US$0.0009–0.0024 and 1.7–3.3 s per photo on 10 of Sid's
@@ -456,7 +462,8 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   sheet; an extra photo a third time, with the main one, to compare them), never for pages. The operator sees them only on an opted-in book, through `reviewBook` (D57).
   `OPENAI_DATA_RETENTION` (`standard` or `zero`) states what the OpenAI project keeps, and the policies, consent and
   landing page describe it; it blocks no request (Sid, 2026-11-24, replacing an `OPENAI_ZDR` guard that refused to
-  send photos without zero data retention), so the app can be tested before ZDR is on without claiming it. Under ZDR OpenAI
+  send photos without zero data retention), so the app can be tested before ZDR is on without claiming it. ZDR isn't on
+  yet (2026-12-17), so production states `standard`. Under ZDR OpenAI
   still keeps an image its classifier flags as potential CSAM, for manual review; the policies say so (D58).
 - **Book format 4:** a page's figure is `{ kind: "photoFigure", slotId, reference, stock, window, head, tint }`; a slot
   gains a stock outfit and a stock sheet; a story gains `photo` (style reference and prompt version, pinned per
@@ -483,8 +490,8 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
   photo; page changes as edits of the current page; sheet notes as fresh sheets (the drift test above); a
   third-party photo-quality API (another vendor and agreement).
 - **Reopen if:** a real child's photo comes out clearly worse than the adult photos tested (to be tried once ZDR is
-  active), authors need touching figures (then test both figures in one call), the check refuses good photos, or a
-  ZDR-eligible successor model draws worse on the same test set.
+  active), authors need touching figures (then test both figures in one call), the check refuses good photos, or
+  `gpt-image-2.6-sunburst` draws clearly worse on real books than 2.5 did.
 
 ### D57. "Make my book" is the order; then up to 3 page changes, then our review before print — Decided (Sid, 2026-11-24)
 
@@ -754,7 +761,7 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
     (`book_page.change_chips`, migration 0029) with the chosen version, so we learn which feedback leads to a kept page.
 - **Not built:** the face pass, prompt tweaks to vary a sheet, a halfway level, Nano Banana, and escalating a book to
   faithful after the order (the level is the author's choice, and a likeness problem is fixed at approval while the
-  photos exist). Stays on `gpt-image-2.5-sunburst`.
+  photos exist). Stayed on `gpt-image-2.5-sunburst` (D56 moved to `gpt-image-2.6-sunburst` on 2026-12-17).
 - **The sheet keeps its format, with no side view (step 1, Sid judged 2026-11-30):** on the real pipeline, Dream
   Adventure p03, p04, p06, p12, p14 and p19 for Sid, Lucy and Stacey, 18 blind three-way screens: most alike was
   today's composite sheet (front, three-quarter and back) 10, the sheet plus a side view 7, four separate images 1;
@@ -853,7 +860,7 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
 
 ### D30. Part generation: OpenAI `gpt-image-2.6-sunburst` as the primary provider, Klein on Modal as the fallback — Decided (Sid, 2026-11-19)
 
-- **Superseded by D56 (Sid, 2026-11-24):** sheets and figures use `gpt-image-2.5-sunburst` (ZDR-eligible; 2.6 is not), and part generation is removed.
+- **Superseded by D56 (Sid, 2026-11-24):** sheets and figures use OpenAI's image model (`gpt-image-2.6-sunburst` since 2026-12-17), and part generation is removed.
 - **What:** authoring tooling generates parts by editing the base in place with OpenAI `gpt-image-2.6-sunburst`
   (medium quality, base padded to 2:3), then cuts the part out (plan.md, "Authoring-time part generation").
   `gpt-image-2.6-flare` is allowed for faster drafts. Klein on Modal (D25) stays as the fallback. Masked edits and

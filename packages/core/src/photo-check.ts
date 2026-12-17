@@ -285,7 +285,10 @@ const samePersonSchema = {
 
 const dataUrl = (photo: PhotoInput) => `data:${photo.contentType};base64,${Buffer.from(photo.body).toString("base64")}`;
 
-/** OpenAI: `omni-moderation-latest`, then OPENAI_CHECK_MODEL (`gpt-5.4-mini`) through /v1/responses (D56). */
+/**
+ * OpenAI: `omni-moderation-latest`, then OPENAI_CHECK_MODEL (`gpt-5.4-mini`) through /v1/responses (D56), with
+ * `store: false` so OpenAI keeps no response as application state.
+ */
 export const OpenAIPhotoCheck = Layer.effect(
   PhotoCheck,
   Effect.gen(function* () {
@@ -314,6 +317,7 @@ export const OpenAIPhotoCheck = Layer.effect(
     const responseJson = (content: ReadonlyArray<unknown>, name: string, schema: object) =>
       post("/responses", {
         model,
+        store: false,
         input: [{ role: "user", content }],
         text: { format: { type: "json_schema", name, strict: true, schema } },
       }).pipe(
@@ -360,6 +364,7 @@ export const OpenAIPhotoCheck = Layer.effect(
         Effect.gen(function* () {
           const body = yield* post("/responses", {
             model,
+            store: false,
             input: [
               {
                 role: "user",

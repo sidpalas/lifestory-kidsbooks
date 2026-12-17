@@ -1,9 +1,9 @@
-// The OpenAI provider (D56): character sheets and figures with `gpt-image-2.5-sunburst` through the Images edit API,
+// The OpenAI provider (D56): character sheets and figures with `gpt-image-2.6-sunburst` through the Images edit API,
 // several reference images in order. The API is synchronous, so submit calls it, stores the output, and emits
 // `generation.done` itself, like the fake provider. The model is configuration (OPENAI_PHOTO_MODEL): it must be one
-// OpenAI lists as eligible for zero data retention, and OpenAI retires models, so a successor is measured on the
-// same test set first. OPENAI_DATA_RETENTION states what the project keeps; the copy about photos follows it
-// (AppConfig.dataRetention).
+// OpenAI lists as eligible for zero data retention on `/v1/images/edits` (2.5 Sunburst is eligible only for
+// generations), and OpenAI retires models. OPENAI_DATA_RETENTION states what the project keeps; the copy about
+// photos follows it (AppConfig.dataRetention).
 import type { JsonObject } from "absurd-sdk";
 import { Config, Effect, Layer, Redacted } from "effect";
 import sharp from "sharp";
@@ -52,7 +52,7 @@ export const OpenAIImageProvider = Layer.effect(
   ImageProvider,
   Effect.gen(function* () {
     const apiKey = yield* Config.Redacted("OPENAI_API_KEY");
-    const model = yield* Config.String("OPENAI_PHOTO_MODEL").pipe(Config.withDefault("gpt-image-2.5-sunburst"));
+    const model = yield* Config.String("OPENAI_PHOTO_MODEL").pipe(Config.withDefault("gpt-image-2.6-sunburst"));
     const quality = yield* Config.Literals(["low", "medium", "high"], "OPENAI_IMAGE_QUALITY").pipe(
       Config.withDefault("medium" as const),
     );

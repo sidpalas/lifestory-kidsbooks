@@ -276,7 +276,7 @@ on the web app and the worker (both build the provider when they start) and rest
 ```sh
 IMAGE_PROVIDER=openai
 OPENAI_API_KEY=<key>                        # every edit is billed
-OPENAI_PHOTO_MODEL=gpt-image-2.5-sunburst   # the default
+OPENAI_PHOTO_MODEL=gpt-image-2.6-sunburst   # the default
 OPENAI_IMAGE_QUALITY=medium                 # the default
 OPENAI_DATA_RETENTION=standard              # "zero" only once the OpenAI project has zero data retention
 ```
