@@ -74,7 +74,7 @@ which refunds a paid order. Built on the fakes; the Dream Adventure import and a
 
 - `samplePages` in `packages/core/src/books.ts` maps `storyId:version` to a page ID outside the frozen manifest.
   Choose a page with one figure. Missing or unsuitable selections leave the original checkout flow intact.
-  The Kite Day v1 uses p02. Dream Adventure v5 uses p06: the child rides Tiny through the jungle under a tiger.
+  The Kite Day v1 uses p02. Dream Adventure v5 and v6 use p06: the child rides Tiny through the jungle under a tiger.
   The face is smaller than in the bedtime close-up, but the eyes and smile are visible and the child is in the action.
 - The fake `PhotoCheck` refuses any photo whose file name contains `two-faces`.
 - `IMAGE_PROVIDER=fake` and the fake `PhotoCheck` are the defaults; no API calls in orbs or CI.
