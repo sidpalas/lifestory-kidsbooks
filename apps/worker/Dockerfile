@@ -6,7 +6,7 @@
 # Configuration comes from the environment; see .env.example and README "Deploying".
 # Node and pnpm versions match mise.toml.
 
-FROM node:26.13.1-trixie-slim
+FROM node:26.15.1-trixie-slim
 RUN npm install --global pnpm@12.0.0 && npm cache clean --force
 ENV CI=true NODE_ENV=production
 WORKDIR /app

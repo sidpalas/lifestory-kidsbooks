@@ -1731,11 +1731,13 @@ adopted), **Made** (chosen during implementation, Sid can veto), or **Proposed**
 
 ## Implementation choices (Made)
 
-### D15. Toolchain: Node 26.13.1 (LTS), pnpm 12, TypeScript 7, Vite 8, Vitest 5, oxlint, Playwright — Made
+### D15. Toolchain: Node 26.15.1 (LTS), pnpm 12, TypeScript 7, Vite 8, Vitest 5, oxlint, Playwright — Made
 
 - **Why:** current stable releases; TypeScript 7's native compiler typechecks the repo in seconds, and oxlint is fast
   enough to run on every change.
 - **Reopen if:** a tool blocks something we need (for example a lint rule only ESLint has).
+- **Security exception to D16 (2026-12-18):** Node 26.15.1 fixes CVE-2026-143945, a critical memory corruption bug in
+  `JSON.parse` that affects every earlier 26.x release, so it is pinned the day after release instead of waiting 3 days.
 
 ### D19. mise pins the toolchain and holds the task commands — Decided (Sid, 2026-11-18)
 
